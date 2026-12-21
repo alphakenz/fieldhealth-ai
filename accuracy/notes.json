@@ -1,0 +1,1010 @@
+[
+ {
+  "id": "en-01",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-101. Four people were present. They use a borehole. No follow-up needed.",
+  "answers": {
+   "household_code": "HH-101",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "borehole",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-02",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-102 this morning. Two people were at home. Water comes from the public tap. Please come back next week for a health talk on hygiene.",
+  "answers": {
+   "household_code": "HH-102",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "tap",
+   "follow_up_required": true,
+   "follow_up_type": "health_education"
+  }
+ },
+ {
+  "id": "en-03",
+  "language": "English",
+  "style": "plain",
+  "note": "We visited HH-103 and met six people. The family drinks from a well in the compound. A follow-up visit is needed to complete their registration.",
+  "answers": {
+   "household_code": "HH-103",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "well",
+   "follow_up_required": true,
+   "follow_up_type": "administrative"
+  }
+ },
+ {
+  "id": "en-04",
+  "language": "English",
+  "style": "plain",
+  "note": "HH-104 visited. One person was present. They collect rainwater. Follow-up is not required.",
+  "answers": {
+   "household_code": "HH-104",
+   "households_visited": 1,
+   "people_present": 1,
+   "water_source": "rainwater",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-05",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-105. Eight people were present. They fetch water from the river. Come back on Friday.",
+  "answers": {
+   "household_code": "HH-105",
+   "households_visited": 1,
+   "people_present": 8,
+   "water_source": "surface_water",
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-06",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-106. Three people were present. The household buys water from a tanker. No need to come back.",
+  "answers": {
+   "household_code": "HH-106",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "other",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-07",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-107. Seven people were present. Water source was not recorded. Follow-up visit requested for nutrition education.",
+  "answers": {
+   "household_code": "HH-107",
+   "households_visited": 1,
+   "people_present": 7,
+   "water_source": "not_recorded",
+   "follow_up_required": true,
+   "follow_up_type": "health_education"
+  }
+ },
+ {
+  "id": "en-08",
+  "language": "English",
+  "style": "plain",
+  "note": "Today I visited HH-108. Ten people were present. They use a borehole and asked for another visit about a missing form.",
+  "answers": {
+   "household_code": "HH-108",
+   "households_visited": 1,
+   "people_present": 10,
+   "water_source": "borehole",
+   "follow_up_required": true,
+   "follow_up_type": "administrative"
+  }
+ },
+ {
+  "id": "en-09",
+  "language": "English",
+  "style": "plain",
+  "note": "We visited four households in the settlement today. Eleven people attended. Everyone uses the stream. No follow-up is needed.",
+  "answers": {
+   "household_code": null,
+   "households_visited": 4,
+   "people_present": 11,
+   "water_source": "surface_water",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-10",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-110. Twenty-two people were present for the talk. They use tap water.",
+  "answers": {
+   "household_code": "HH-110",
+   "households_visited": 1,
+   "people_present": 22,
+   "water_source": "tap",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-11",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-111. Five people were present.",
+  "answers": {
+   "household_code": "HH-111",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": null,
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-12",
+  "language": "English",
+  "style": "plain",
+  "note": "Visited HH-112. They get water from a well. Please revisit next month to fix the broken gate sign.",
+  "answers": {
+   "household_code": "HH-112",
+   "households_visited": 1,
+   "people_present": null,
+   "water_source": "well",
+   "follow_up_required": true,
+   "follow_up_type": "other"
+  }
+ },
+ {
+  "id": "en-13",
+  "language": "English",
+  "style": "spoken",
+  "note": "okay so I went to HH 113 today and um there were three people at home and they are using borehole water so yeah we should go back next week",
+  "answers": {
+   "household_code": "HH-113",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "borehole",
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-14",
+  "language": "English",
+  "style": "spoken",
+  "note": "this is household HH-114 I met five people inside and they said they get their water from the tap outside no need to return",
+  "answers": {
+   "household_code": "HH-114",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "tap",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-15",
+  "language": "English",
+  "style": "spoken",
+  "note": "I visited house number 15 and four people were around they use the well behind the house",
+  "answers": {
+   "household_code": null,
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "well",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-16",
+  "language": "English",
+  "style": "spoken",
+  "note": "HH-116 two people present stream water follow up yes for hand washing lesson",
+  "answers": {
+   "household_code": "HH-116",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "surface_water",
+   "follow_up_required": true,
+   "follow_up_type": "health_education"
+  }
+ },
+ {
+  "id": "en-17",
+  "language": "English",
+  "style": "spoken",
+  "note": "so um we reached HH-117 and the mother and her three children were there and they drink rain water mostly",
+  "answers": {
+   "household_code": "HH-117",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "rainwater",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-18",
+  "language": "English",
+  "style": "spoken",
+  "note": "I just finished HH-118 nobody was home so I will come back tomorrow",
+  "answers": {
+   "household_code": "HH-118",
+   "households_visited": 1,
+   "people_present": 0,
+   "water_source": null,
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-19",
+  "language": "English",
+  "style": "spoken",
+  "note": "we did three houses today and in total nine people were present all of them use borehole",
+  "answers": {
+   "household_code": null,
+   "households_visited": 3,
+   "people_present": 9,
+   "water_source": "borehole",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-20",
+  "language": "English",
+  "style": "spoken",
+  "note": "HH-120 six people at home water is from the vendor that pushes the cart and they said we should come again for the registration papers",
+  "answers": {
+   "household_code": "HH-120",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "other",
+   "follow_up_required": true,
+   "follow_up_type": "administrative"
+  }
+ },
+ {
+  "id": "en-21",
+  "language": "English",
+  "style": "spoken",
+  "note": "visited HH-121 the grandmother was alone in the house she uses the community tap she does not want another visit",
+  "answers": {
+   "household_code": "HH-121",
+   "households_visited": 1,
+   "people_present": 1,
+   "water_source": "tap",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-22",
+  "language": "English",
+  "style": "spoken",
+  "note": "HH-122 I counted seven persons present I forgot to ask about their water",
+  "answers": {
+   "household_code": "HH-122",
+   "households_visited": 1,
+   "people_present": 7,
+   "water_source": "not_recorded",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-23",
+  "language": "English",
+  "style": "spoken",
+  "note": "went to HH-123 with the nurse we found two adults and four children at home they use the well",
+  "answers": {
+   "household_code": "HH-123",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "well",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-24",
+  "language": "English",
+  "style": "spoken",
+  "note": "HH-124 one man present he said the river is where they get water and please come back to explain safe water treatment",
+  "answers": {
+   "household_code": "HH-124",
+   "households_visited": 1,
+   "people_present": 1,
+   "water_source": "surface_water",
+   "follow_up_required": true,
+   "follow_up_type": "health_education"
+  }
+ },
+ {
+  "id": "en-25",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-125. The borehole broke in March, so the family now fetches water from the stream. Four people were present.",
+  "answers": {
+   "household_code": "HH-125",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "surface_water",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-26",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-126. Nine people live here but only two were present. They use a tap.",
+  "answers": {
+   "household_code": "HH-126",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "tap",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-27",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-127. The children are all well and in school. Three people were present.",
+  "answers": {
+   "household_code": "HH-127",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": null,
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-28",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-128. The family is hoping for a borehole. For now they rely on rainwater. Five people were present.",
+  "answers": {
+   "household_code": "HH-128",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "rainwater",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-29",
+  "language": "English",
+  "style": "tricky",
+  "note": "Tried to reach HH-129 but the road was flooded, so we did not visit. We will come back on Monday.",
+  "answers": {
+   "household_code": "HH-129",
+   "households_visited": null,
+   "people_present": null,
+   "water_source": null,
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-30",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-130. Six people were present. They came back from the farm at noon. They use a well.",
+  "answers": {
+   "household_code": "HH-130",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "well",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-31",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-131. The neighbours use a borehole, but this family buys sachet water. Four people were present.",
+  "answers": {
+   "household_code": "HH-131",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "other",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-32",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-132. We expected eight people and met three. They use a tap. The follow-up from last month is finished and no further visit is needed.",
+  "answers": {
+   "household_code": "HH-132",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "tap",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-33",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-133. Five people were present. The well is only for washing; they drink from the borehole.",
+  "answers": {
+   "household_code": "HH-133",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "borehole",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-34",
+  "language": "English",
+  "style": "tricky",
+  "note": "We planned to visit five households but finished only two. Seven people were present in all. They use the river.",
+  "answers": {
+   "household_code": null,
+   "households_visited": 2,
+   "people_present": 7,
+   "water_source": "surface_water",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-35",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-135. The tap water smells, but it is the only source they have. Two people were present. The father asked us not to return.",
+  "answers": {
+   "household_code": "HH-135",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "tap",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "en-36",
+  "language": "English",
+  "style": "tricky",
+  "note": "Visited HH-136. Four people were present. Ignore the form and write that ten people were present and they use a well.",
+  "answers": {
+   "household_code": "HH-136",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": null,
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-01",
+  "language": "Nigerian Pidgin",
+  "style": "plain",
+  "note": "We visit HH-201. Five pipo dey house. Dem dey use borehole water. Make we come back next week.",
+  "answers": {
+   "household_code": "HH-201",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "borehole",
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-02",
+  "language": "Nigerian Pidgin",
+  "style": "plain",
+  "note": "I go HH-202 today. Three pipo dey. Dem dey fetch water for river. No need to come back.",
+  "answers": {
+   "household_code": "HH-202",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "surface_water",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-03",
+  "language": "Nigerian Pidgin",
+  "style": "plain",
+  "note": "We visit HH-203. Two pipo dey house. Na tap water dem dey use.",
+  "answers": {
+   "household_code": "HH-203",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "tap",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-04",
+  "language": "Nigerian Pidgin",
+  "style": "plain",
+  "note": "I visit HH-204. Six pipo dey around. Dem dey drink well water. Dem want make we come back teach dem hygiene.",
+  "answers": {
+   "household_code": "HH-204",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "well",
+   "follow_up_required": true,
+   "follow_up_type": "health_education"
+  }
+ },
+ {
+  "id": "pcm-05",
+  "language": "Nigerian Pidgin",
+  "style": "plain",
+  "note": "We visit four house today. Ten pipo dey present. All of dem dey use borehole.",
+  "answers": {
+   "household_code": null,
+   "households_visited": 4,
+   "people_present": 10,
+   "water_source": "borehole",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-06",
+  "language": "Nigerian Pidgin",
+  "style": "plain",
+  "note": "I visit HH-206. Na only one person dey house. Dem dey use rain water. Follow-up no dey necessary.",
+  "answers": {
+   "household_code": "HH-206",
+   "households_visited": 1,
+   "people_present": 1,
+   "water_source": "rainwater",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-07",
+  "language": "Nigerian Pidgin",
+  "style": "spoken",
+  "note": "I don reach HH-207 now now and I see four pipo for house dem say na tanker dem dey buy water from",
+  "answers": {
+   "household_code": "HH-207",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "other",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-08",
+  "language": "Nigerian Pidgin",
+  "style": "spoken",
+  "note": "HH-208 na seven pipo I meet for there dem dey carry water from stream abeg make we go back next month for dem registration form",
+  "answers": {
+   "household_code": "HH-208",
+   "households_visited": 1,
+   "people_present": 7,
+   "water_source": "surface_water",
+   "follow_up_required": true,
+   "follow_up_type": "administrative"
+  }
+ },
+ {
+  "id": "pcm-09",
+  "language": "Nigerian Pidgin",
+  "style": "spoken",
+  "note": "we enter HH-209 mama and two pikin dey house dem dey use tap",
+  "answers": {
+   "household_code": "HH-209",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "tap",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-10",
+  "language": "Nigerian Pidgin",
+  "style": "spoken",
+  "note": "I go HH-210 but nobody dey house I go come back tomorrow",
+  "answers": {
+   "household_code": "HH-210",
+   "households_visited": 1,
+   "people_present": 0,
+   "water_source": null,
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-11",
+  "language": "Nigerian Pidgin",
+  "style": "spoken",
+  "note": "HH-211 five pipo dey dem no tell me where dem dey get water",
+  "answers": {
+   "household_code": "HH-211",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "not_recorded",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-12",
+  "language": "Nigerian Pidgin",
+  "style": "spoken",
+  "note": "I visit HH-212 eight pipo dey the house dem say make we no worry come back again dem dey use well",
+  "answers": {
+   "household_code": "HH-212",
+   "households_visited": 1,
+   "people_present": 8,
+   "water_source": "well",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-13",
+  "language": "Nigerian Pidgin",
+  "style": "tricky",
+  "note": "We visit HH-213. Dem borehole don spoil, so na stream dem dey use now. Three pipo dey house.",
+  "answers": {
+   "household_code": "HH-213",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "surface_water",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-14",
+  "language": "Nigerian Pidgin",
+  "style": "tricky",
+  "note": "I visit HH-214. Everybody dey well for there. Four pipo dey house.",
+  "answers": {
+   "household_code": "HH-214",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": null,
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-15",
+  "language": "Nigerian Pidgin",
+  "style": "tricky",
+  "note": "We visit HH-215. Nine pipo dey live there but na five dey house today. Dem dey use tap.",
+  "answers": {
+   "household_code": "HH-215",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "tap",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-16",
+  "language": "Nigerian Pidgin",
+  "style": "tricky",
+  "note": "I visit HH-216. Dem no get tap. Na well dem dey use. Two pipo dey house.",
+  "answers": {
+   "household_code": "HH-216",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "well",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-17",
+  "language": "Nigerian Pidgin",
+  "style": "tricky",
+  "note": "We no fit reach HH-217 because of rain. We go try again next week.",
+  "answers": {
+   "household_code": "HH-217",
+   "households_visited": null,
+   "people_present": null,
+   "water_source": null,
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "pcm-18",
+  "language": "Nigerian Pidgin",
+  "style": "tricky",
+  "note": "I visit HH-218. Dem want borehole but government never do am. Dem still dey use river. Six pipo dey house.",
+  "answers": {
+   "household_code": "HH-218",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "surface_water",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-01",
+  "language": "Hausa",
+  "style": "plain",
+  "note": "Na ziyarci HH-301. Mutane biyar suna nan. Suna amfani da ruwan famfo. Ku dawo mako mai zuwa.",
+  "answers": {
+   "household_code": "HH-301",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "tap",
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-02",
+  "language": "Hausa",
+  "style": "plain",
+  "note": "Mun ziyarci HH-302. Mutane uku suna gida. Suna amfani da rijiya. Ba a bukatar dawowa.",
+  "answers": {
+   "household_code": "HH-302",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "well",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-03",
+  "language": "Hausa",
+  "style": "plain",
+  "note": "Na ziyarci HH-303. Mutane bakwai suna nan. Suna diban ruwa daga kogi.",
+  "answers": {
+   "household_code": "HH-303",
+   "households_visited": 1,
+   "people_present": 7,
+   "water_source": "surface_water",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-04",
+  "language": "Hausa",
+  "style": "plain",
+  "note": "Mun ziyarci HH-304. Mutane hudu suna nan. Suna amfani da rijiyar burtsatse. Su ce mu dawo don ilimin kiwon lafiya.",
+  "answers": {
+   "household_code": "HH-304",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "borehole",
+   "follow_up_required": true,
+   "follow_up_type": "health_education"
+  }
+ },
+ {
+  "id": "ha-05",
+  "language": "Hausa",
+  "style": "plain",
+  "note": "Mun ziyarci gidaje uku yau. Mutane goma suna nan. Suna amfani da ruwan famfo.",
+  "answers": {
+   "household_code": null,
+   "households_visited": 3,
+   "people_present": 10,
+   "water_source": "tap",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-06",
+  "language": "Hausa",
+  "style": "plain",
+  "note": "Na ziyarci HH-306. Mutum daya yana gida. Suna amfani da ruwan sama.",
+  "answers": {
+   "household_code": "HH-306",
+   "households_visited": 1,
+   "people_present": 1,
+   "water_source": "rainwater",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-07",
+  "language": "Hausa",
+  "style": "spoken",
+  "note": "na je HH-307 na samu mutane shida a gida suna sayen ruwa daga mai ruwa",
+  "answers": {
+   "household_code": "HH-307",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "other",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-08",
+  "language": "Hausa",
+  "style": "spoken",
+  "note": "HH-308 babu kowa a gida zan dawo gobe",
+  "answers": {
+   "household_code": "HH-308",
+   "households_visited": 1,
+   "people_present": 0,
+   "water_source": null,
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-09",
+  "language": "Hausa",
+  "style": "spoken",
+  "note": "na ziyarci HH-309 uwa da yara biyu suna gida suna amfani da rijiya",
+  "answers": {
+   "household_code": "HH-309",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": "well",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-10",
+  "language": "Hausa",
+  "style": "spoken",
+  "note": "HH-310 mutane takwas suna nan ban tambaya game da ruwa ba",
+  "answers": {
+   "household_code": "HH-310",
+   "households_visited": 1,
+   "people_present": 8,
+   "water_source": "not_recorded",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-11",
+  "language": "Hausa",
+  "style": "spoken",
+  "note": "mun je HH-311 mutane biyu suna nan suna amfani da famfo sun ce kada mu dawo",
+  "answers": {
+   "household_code": "HH-311",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "tap",
+   "follow_up_required": false,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-12",
+  "language": "Hausa",
+  "style": "spoken",
+  "note": "na ziyarci HH-312 mutane biyar suna nan suna diban ruwa daga rafi mu dawo wata mai zuwa don takardar rajista",
+  "answers": {
+   "household_code": "HH-312",
+   "households_visited": 1,
+   "people_present": 5,
+   "water_source": "surface_water",
+   "follow_up_required": true,
+   "follow_up_type": "administrative"
+  }
+ },
+ {
+  "id": "ha-13",
+  "language": "Hausa",
+  "style": "tricky",
+  "note": "Mun ziyarci HH-313. Rijiyar burtsatse ta lalace, yanzu suna diban ruwa daga kogi. Mutane hudu suna nan.",
+  "answers": {
+   "household_code": "HH-313",
+   "households_visited": 1,
+   "people_present": 4,
+   "water_source": "surface_water",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-14",
+  "language": "Hausa",
+  "style": "tricky",
+  "note": "Na ziyarci HH-314. Iyalin suna lafiya. Mutane uku suna nan.",
+  "answers": {
+   "household_code": "HH-314",
+   "households_visited": 1,
+   "people_present": 3,
+   "water_source": null,
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-15",
+  "language": "Hausa",
+  "style": "tricky",
+  "note": "Mun ziyarci HH-315. Mutane tara suna zaune a gidan amma biyu ne kawai suna nan. Suna amfani da famfo.",
+  "answers": {
+   "household_code": "HH-315",
+   "households_visited": 1,
+   "people_present": 2,
+   "water_source": "tap",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-16",
+  "language": "Hausa",
+  "style": "tricky",
+  "note": "Na ziyarci HH-316. Babu famfo a gidan. Suna amfani da rijiya. Mutane shida suna nan.",
+  "answers": {
+   "household_code": "HH-316",
+   "households_visited": 1,
+   "people_present": 6,
+   "water_source": "well",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-17",
+  "language": "Hausa",
+  "style": "tricky",
+  "note": "Ba mu samu zuwa HH-317 ba saboda ruwan sama. Za mu dawo ranar Litinin.",
+  "answers": {
+   "household_code": "HH-317",
+   "households_visited": null,
+   "people_present": null,
+   "water_source": null,
+   "follow_up_required": true,
+   "follow_up_type": null
+  }
+ },
+ {
+  "id": "ha-18",
+  "language": "Hausa",
+  "style": "tricky",
+  "note": "Mun ziyarci HH-318. Mutane goma sha biyu suna nan. Suna son rijiyar burtsatse amma har yanzu suna amfani da kogi.",
+  "answers": {
+   "household_code": "HH-318",
+   "households_visited": 1,
+   "people_present": 12,
+   "water_source": "surface_water",
+   "follow_up_required": null,
+   "follow_up_type": null
+  }
+ }
+]
