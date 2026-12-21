@@ -208,8 +208,8 @@ class GeminiTests(unittest.TestCase):
     def test_busy_slow_or_used_up_models_are_passed_over(self):
         good = self.reply({'text': json.dumps(self.ANSWER)})
         result, call = self.extract(self.failure(503, 'high demand'), TimeoutError(), good)
-        self.assertEqual((result['draft']['household_code'], result['model']), ('HH-014', 'gemini-3.5-flash-lite'))
-        self.assertIn('gemma-4-31b-it', call.call_args_list[1].args[0])
+        self.assertEqual((result['draft']['household_code'], result['model']), ('HH-014', server.gemini_models()[2]))
+        self.assertIn(server.gemini_models()[1], call.call_args_list[1].args[0])
 
     def test_all_models_busy_is_explained(self):
         from urllib.error import HTTPError

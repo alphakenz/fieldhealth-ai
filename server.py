@@ -207,7 +207,7 @@ def ask_ollama(note, max_tokens=500):
 def ask_gemini_model(model, note):
     url=f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
     headers={'x-goog-api-key':os.environ.get('GEMINI_API_KEY','').strip()}
-    limit=int(os.environ.get('GEMINI_TIMEOUT','25'))
+    limit=int(os.environ.get('GEMINI_TIMEOUT','10'))
     payload={'systemInstruction':{'parts':[{'text':PROMPT}]},'contents':[{'role':'user','parts':[{'text':note}]}],
              'generationConfig':{'temperature':0,'maxOutputTokens':2048,'responseMimeType':'application/json','responseJsonSchema':SCHEMA,'thinkingConfig':{'thinkingLevel':'minimal'}}}
     try: result=post_json(url,payload,headers,timeout=limit)
@@ -244,7 +244,7 @@ def ask_gemini(note):
 
 def gemini_models():
     first=os.environ.get('GEMINI_MODEL','gemma-4-26b-a4b-it')
-    backups=os.environ.get('GEMINI_BACKUP_MODELS','gemma-4-31b-it,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash').split(',')
+    backups=os.environ.get('GEMINI_BACKUP_MODELS','gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemma-4-31b-it,gemini-3.6-flash').split(',')
     return list(dict.fromkeys(name.strip() for name in [first,*backups] if name.strip()))
 
 def ai_ready():
@@ -274,7 +274,7 @@ def explain_ai_failure(error):
         return 'The AI service reported a problem. Try again.', f'HTTP {error.code}: {detail}'
     reason=getattr(error,'reason',error)
     if isinstance(error,TimeoutError) or isinstance(reason,TimeoutError):
-        return 'The AI took too long to answer. Try again, or fill in the details yourself.', 'Timed out. Try a smaller model, close other programs, or raise OLLAMA_TIMEOUT (seconds).'
+        return 'The AI took too long to answer. Try again, or fill in the details yourself.', 'Timed out. Try a smaller model, close other programs, or raise OLLAMA_TIMEOUT or GEMINI_TIMEOUT (seconds).'
     if isinstance(reason,ConnectionRefusedError): return 'The AI is not running right now.', 'Connection refused. With Ollama, start the Ollama app and try again.'
     return 'The AI could not be reached. Try again.', f'{type(reason).__name__}: {reason}'
 

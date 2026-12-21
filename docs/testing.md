@@ -15,11 +15,11 @@ Every push runs the full set.
 
 ## Scored on 72 made-up notes
 
-The [accuracy test](../accuracy/README.md) has been run on the backup word rules alone. They filled in 239 answers, 2 of them wrong, and found 76% of the facts stated in the notes. The notes and the rules came from the same author, so treat this as a best case.
+The [accuracy test](../accuracy/README.md) has been run on the backup word rules and on the AI with the evidence check. The AI gave 20 wrong answers out of 319, and the check kept 19 of them out of the record. It filled in 75% of the stated facts and correctly suggested another 20% for the worker to accept. The notes and the rules came from the same author, so treat this as a best case.
 
 ## Not tested yet
 
-- **The AI's accuracy across many notes.** The same test is ready to run on it.
+- **Notes written by other people**, which will be messier.
 - **Hausa and Nigerian Pidgin**, reviewed by fluent speakers.
 - **Use by health workers in the field**, and a range of real phones.
 

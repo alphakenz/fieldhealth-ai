@@ -31,7 +31,7 @@ A confident wrong answer does more harm than a blank. Each answer falls into one
 | Left blank | The quote is invented, or the note says otherwise | Not filled in |
 | Not found | The note does not say | Left for the worker |
 
-The rules are in [`evidence.py`](evidence.py). They reduce wrong answers but cannot stop them all. [What has been tested](docs/testing.md) says what is known and what is not.
+The rules are in [`evidence.py`](evidence.py). On [72 made-up notes](accuracy/README.md), 20 of the AI's 319 answers were wrong; the check kept 19 of them out of the record. That is a best case, since the notes and rules came from the same author. [What has been tested](docs/testing.md) says what is known and what is not.
 
 ## Under the hood
 
@@ -79,7 +79,7 @@ On its free tier, Google may use what is sent to improve its products. Never com
 | `DB_PATH` | `data/fieldhealth.db` | Where synced records are kept |
 | `GEMINI_MODEL` | `gemma-4-26b-a4b-it` | First model to try |
 | `GEMINI_BACKUP_MODELS` | see `server.py` | Models to try next, separated by commas |
-| `GEMINI_TIMEOUT`, `OLLAMA_TIMEOUT` | 25, 300 | Seconds to wait for an answer |
+| `GEMINI_TIMEOUT`, `OLLAMA_TIMEOUT` | 10, 300 | Seconds to wait for an answer |
 | `AI_DAILY_LIMIT`, `AI_VISITOR_DAILY_LIMIT` | 200, 20 | Daily AI requests in the public demo |
 
 </details>
@@ -98,7 +98,7 @@ The browser tests are skipped unless Playwright is installed: `pip install playw
 
 ## What's next
 
-- Run the [accuracy test](accuracy/README.md) on the AI, using 72 made-up notes in English, Nigerian Pidgin and Hausa, and publish the mistakes
+- Do better on spoken notes, where only half the stated facts are filled in without a tap, and score it on new notes written by someone else
 - Try it with health workers, using fictional data
 - Before any real use: individual logins, encrypted storage, a privacy review, and links to health systems such as DHIS2
 
