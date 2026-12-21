@@ -99,10 +99,10 @@ class BrowserTests(unittest.TestCase):
     def records(self, page=None):
         return (page or self.page).evaluate('localGetAll()')
 
-    def export(self):
+    def export(self, action='export-csv'):
         self.page.evaluate("setRoute('reports')")
         with self.page.expect_download() as download:
-            self.page.locator('[data-action="export-csv"]').first.click()
+            self.page.locator(f'[data-action="{action}"]').first.click()
         return list(csv.DictReader(io.StringIO(Path(download.value.path()).read_text(encoding='utf-8-sig'))))
 
     def test_first_sync_succeeds_and_examples_stay_on_the_device(self):
@@ -225,6 +225,56 @@ class BrowserTests(unittest.TestCase):
           await localPut({ ...r, people_present: 7, synced: false }); state.records = await localGetAll(); }""")
         self.assertIn('synced', self.sync().lower())
         self.assertEqual(self.page.evaluate("api('/api/visits')")['visits'][0]['people_present'], 7)
+
+    def test_app_and_server_agree_on_the_international_water_codes(self):
+        codes = self.page.evaluate('Object.fromEntries(Object.entries(WATER_DETAILS).map(([k, v]) => [k, Object.keys(v.options).sort()]))')
+        self.assertEqual(codes, {k: sorted(v) for k, v in server.WATER_DETAIL.items()})
+
+    def test_water_detail_is_asked_only_when_needed_and_exported_as_a_code(self):
+        self.fill('HH-061')
+        self.assertEqual(self.page.locator('[name=water_detail]').count(), 0)          # a borehole needs no more detail
+        self.page.locator('[name=water_source][value=well]').check(force=True)
+        self.page.locator('[name=water_detail][value="32"]').check(force=True)
+        self.page.locator('[name=water_source][value=tap]').check(force=True)           # changing the source clears the detail
+        self.assertEqual(self.page.evaluate('state.current.water_detail'), '')
+        self.page.locator('[name=water_source][value=well]').check(force=True)
+        self.page.locator('[name=water_detail][value="32"]').check(force=True)
+        self.confirm()
+        self.fill('HH-062')
+        self.confirm()
+        self.fill('HH-063')
+        self.page.locator('[name=water_source][value=well]').check(force=True)
+        self.confirm()
+        self.assertIn('synced', self.sync().lower())
+        rows = {r['household_code']: (r['water_source_code'], r['water_source_improved']) for r in self.export()}
+        self.assertEqual(rows, {'HH-061': ('32', 'no'), 'HH-062': ('21', 'yes'), 'HH-063': ('', 'unknown')})
+
+    def test_an_organisations_own_questions_work_offline_and_reach_the_export(self):
+        self.page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        self.page.reload()
+        self.page.locator('.start').wait_for()
+        self.page.context.set_offline(True)
+        self.page.reload()
+        self.page.locator('.start').wait_for()
+        self.fill('HH-064')
+        self.page.locator('.extra summary').click()
+        self.page.locator('[name="extra.slept_under_net"][value=yes]').check(force=True)
+        self.page.locator('[data-action="to-confirm"]').click()
+        self.assertIn('mosquito net', self.page.locator('.receipt').inner_text())
+        self.page.locator('[data-action="confirm-visit"]').click()
+        self.page.locator('.done').wait_for()
+        self.page.context.set_offline(False)
+        self.assertIn('synced', self.sync().lower())
+        row = self.export()[0]
+        self.assertEqual((row['q_slept_under_net'], row['q_toilet_type']), ('yes', ''))
+
+    def test_data_guide_describes_every_exported_column(self):
+        self.fill('HH-065')
+        self.confirm()
+        columns = list(self.export()[0])
+        guide = self.export('export-guide')
+        self.assertEqual([row['column'] for row in guide], columns)
+        self.assertTrue(all(row['meaning'] for row in guide))
 
     def test_a_draft_can_be_deleted_from_either_step_and_stays_deleted(self):
         self.start('Visited HH-041.')

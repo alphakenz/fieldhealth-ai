@@ -1,0 +1,8 @@
+{
+  "title": "More questions",
+  "questions": [
+    {"id": "toilet_type", "label": "What kind of toilet does the household mostly use?", "type": "choice",
+     "options": {"flush": "Flush or pour flush", "pit_with_slab": "Pit latrine with a slab", "pit_open": "Pit latrine without a slab", "none": "No toilet, bush or field", "other": "Other"}},
+    {"id": "slept_under_net", "label": "Did anyone sleep under a mosquito net last night?", "type": "yes_no"}
+  ]
+}

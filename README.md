@@ -33,6 +33,10 @@ A confident wrong answer does more harm than a blank. Each answer falls into one
 
 The rules are in [`evidence.py`](evidence.py). On [72 made-up notes](accuracy/README.md), 20 of the AI's 319 answers were wrong; the check kept 19 of them out of the record. That is a best case, since the notes and rules came from the same author. [What has been tested](docs/testing.md) says what is known and what is not.
 
+## Data others can use
+
+Water sources use international WHO/UNICEF codes, each organisation can add its own questions, and the export comes with a guide to every column. [Standards](docs/standards.md) explains what fits and what does not.
+
 ## Under the hood
 
 | Part | What it does |
@@ -40,6 +44,7 @@ The rules are in [`evidence.py`](evidence.py). On [72 made-up notes](accuracy/RE
 | `public/` | The web app, in plain JavaScript. Works offline using a service worker and IndexedDB |
 | `server.py` | The API, sync and AI services, using only Python's standard library and SQLite |
 | `evidence.py` | Checks each AI answer against the note |
+| `questions.json` | An organisation's own questions |
 | `tests/` | Rule, server and real-browser tests |
 | `accuracy/` | Made-up notes with known answers, and a script that scores the app |
 
@@ -76,6 +81,7 @@ On its free tier, Google may use what is sent to improve its products. Never com
 |---|---|---|
 | `PUBLIC_DEMO` | off | Open to anyone, with a separate workspace per browser |
 | `APP_TOKEN` | none | The shared access code for a private team |
+| `QUESTIONS_FILE` | `questions.json` | An organisation's own questions |
 | `DB_PATH` | `data/fieldhealth.db` | Where synced records are kept |
 | `GEMINI_MODEL` | `gemma-4-26b-a4b-it` | First model to try |
 | `GEMINI_BACKUP_MODELS` | see `server.py` | Models to try next, separated by commas |
@@ -100,7 +106,8 @@ The browser tests are skipped unless Playwright is installed: `pip install playw
 
 - Do better on spoken notes, where only half the stated facts are filled in without a tap, and score it on new notes written by someone else
 - Try it with health workers, using fictional data
-- Before any real use: individual logins, encrypted storage, a privacy review, and links to health systems such as DHIS2
+- Before any real use: individual logins, encrypted storage, and a privacy review
+- Send confirmed visits to a DHIS2 test system
 
 ## Credits
 

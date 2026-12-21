@@ -106,10 +106,42 @@ def quality(v):
     if v.get('follow_up_required') is True and not v.get('follow_up_type'): issues.append('Missing follow-up category')
     return issues
 
+# International (WHO/UNICEF JMP) codes that say more about each water source.
+WATER_DETAIL = {'tap':['11','12','13','14'],'well':['31','32'],'other':['41','42','61','62','72','81','82','96']}
+
+def load_questions():
+    """An organisation's own questions, from a JSON file. A mistake in the file is reported, not fatal."""
+    path=Path(os.environ.get('QUESTIONS_FILE') or ROOT/'questions.json')
+    empty={'title':'','questions':[]}
+    if not path.exists(): return empty
+    try:
+        form=json.loads(path.read_text(encoding='utf-8')); seen=set(); questions=[]
+        for q in form['questions']:
+            if not re.fullmatch(r'[a-z][a-z0-9_]{0,39}',q['id']) or q['id'] in seen: raise ValueError(f"id {q['id']!r} must be unique, in lower case letters, numbers and _")
+            if q['type'] not in ('choice','yes_no','number','text'): raise ValueError(f"{q['id']}: type must be choice, yes_no, number or text")
+            options=q.get('options',{})
+            if q['type']=='choice' and not (isinstance(options,dict) and options and all(isinstance(o,str) for o in options.values())): raise ValueError(f"{q['id']}: a choice needs options")
+            seen.add(q['id']); questions.append({'id':q['id'],'label':text(q['label'],'label',200,True),'type':q['type'],'options':options if q['type']=='choice' else {}})
+        if len(questions)>50: raise ValueError('no more than 50 questions')
+        return {'title':text(form.get('title','More questions'),'title',100),'questions':questions}
+    except (ValueError,KeyError,TypeError,AttributeError,OSError) as error:
+        print(f'{path.name} was ignored. {type(error).__name__}: {error}',flush=True)
+        return empty
+
+def validate_extra(extra):
+    # Checked for shape only: the questions may have changed since a visit was
+    # recorded offline, and that must not stop it from syncing.
+    if extra is None: return
+    if not isinstance(extra,dict) or len(extra)>50: raise ValueError('Invalid extra answers')
+    for key,value in extra.items():
+        if not re.fullmatch(r'[a-z][a-z0-9_]{0,39}',key) or not isinstance(value,(str,int,float,bool)) or len(str(value))>500: raise ValueError('Invalid extra answers')
+
 def validate_visit(v):
     if not isinstance(v,dict): raise ValueError('Record must be an object')
     record_uuid(v.get('id'))
     validate_extraction({k:v.get(k) for k in FIELDS})
+    if v.get('water_detail') and v['water_detail'] not in WATER_DETAIL.get(v.get('water_source'),[]): raise ValueError('Water details do not match the water source')
+    validate_extra(v.get('extra'))
     text(v.get('community'),'community',100,True)
     text(v.get('note'),'note',4000)
     dt.date.fromisoformat(v['visit_date'])
@@ -402,6 +434,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == '/':
             self.path = '/index.html'
         if self.path=='/api/health': return self.reply(200,{'status':'ok','public_demo':public_demo_enabled(),'ai':ai_ready(),'ai_company':'Google' if os.environ.get('AI_PROVIDER')=='gemini' else ''})
+        if self.path=='/api/questions': return self.reply(200,load_questions())
         if self.path=='/api/visits':
             workspace=self.workspace()
             if workspace: self.reply(200,{'visits':all_visits(workspace)})

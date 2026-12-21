@@ -2,6 +2,7 @@ const APP_DB = 'fieldhealth-pwa';
 const APP_STORE = 'visits';
 const DEMO_CODE_KEY = 'fieldhealth_demo_code';
 const WORKSPACE_KEY = 'fieldhealth_workspace';
+const QUESTIONS_KEY = 'fieldhealth_questions';
 
 const fields = [
   ['household_code', 'Household code'],
@@ -16,7 +17,7 @@ const fieldLabels = {
   household_code: 'Household code',
   households_visited: 'Households visited',
   people_present: 'People present',
-  water_source: 'Where do they get water?',
+  water_source: 'Where does their drinking water mainly come from?',
   follow_up_required: 'Should someone come back?',
   follow_up_type: 'What is the follow-up for?'
 };
@@ -40,6 +41,7 @@ const state = {
   installPrompt: null,
   serverOnline: false,
   publicDemo: false,
+  questions: { title: '', questions: [] },   // the organisation's own questions
   syncConflict: null
 };
 
@@ -84,6 +86,8 @@ function emptyRecord() {
     households_visited: null,
     people_present: null,
     water_source: '',
+    water_detail: '',          // international code, asked only where the source alone is not enough
+    extra: {},                 // answers to the organisation's own questions
     follow_up_required: null,
     follow_up_type: '',
     note: '',
@@ -98,6 +102,8 @@ function emptyRecord() {
 function normalizeRecord(record) {
   const normalized = { ...emptyRecord(), ...record };
   normalized.evidence = { ...normalized.evidence };
+  normalized.extra = { ...normalized.extra };
+  if (!WATER_DETAILS[normalized.water_source]?.options[normalized.water_detail]) normalized.water_detail = '';
   normalized.note = normalized.note || '';
   if (normalized.follow_up_required === 'true') normalized.follow_up_required = true;
   if (normalized.follow_up_required === 'false') normalized.follow_up_required = false;
@@ -233,6 +239,23 @@ const dayLabel = (value) => value ? new Intl.DateTimeFormat('en-NG', { day: 'num
 const isBlank = (value) => value === null || value === undefined || value === '';
 
 const WATER_LABELS = { borehole: 'Borehole', tap: 'Tap', well: 'Well', surface_water: 'Stream, river or pond', rainwater: 'Rainwater', other: 'Other', not_recorded: 'Not recorded' };
+// Codes and groups follow the WHO/UNICEF JMP core questions (2018 update), so
+// results can be compared with national surveys. "Improved" is their term.
+const WATER_DETAILS = {
+  tap: { label: 'Where is the tap?', options: { 11: 'Inside the home', 12: 'In the yard or compound', 13: 'At a neighbour’s', 14: 'Public tap' } },
+  well: { label: 'Is the well protected?', options: { 31: 'Yes: lined, raised and covered', 32: 'No' } },
+  other: { label: 'What kind of source?', options: { 82: 'Sachet water', 81: 'Bottled water', 61: 'Tanker truck', 62: 'Cart with a small tank', 72: 'Water kiosk', 41: 'Protected spring', 42: 'Unprotected spring', 96: 'Something else' } }
+};
+const WATER_CODES = { borehole: '21', rainwater: '51', surface_water: '91' };
+const UNIMPROVED = ['32', '42', '91', '96'];
+const waterCode = (record) => WATER_CODES[record.water_source] || record.water_detail || '';
+function waterImproved(record) {
+  const code = waterCode(record);
+  if (code) return UNIMPROVED.includes(code) ? 'no' : 'yes';
+  return record.water_source === 'tap' ? 'yes' : 'unknown';   // every kind of tap counts
+}
+const waterDetailLabel = (record) => WATER_DETAILS[record.water_source]?.options[record.water_detail] || '';
+
 const FOLLOW_UP_LABELS = { health_education: 'Health education', administrative: 'Administrative', other: 'Other' };
 function displayValue(key, value) {
   if (isBlank(value)) return 'Not answered';
@@ -274,7 +297,8 @@ function totals() {
   const sum = (key) => visits.reduce((total, record) => total + Number(record[key] || 0), 0);
   const water = {};
   visits.forEach((record) => { const key = record.water_source || 'not_recorded'; water[key] = (water[key] || 0) + 1; });
-  return { visits, households: sum('households_visited'), people: sum('people_present'), followUps: visits.filter((record) => record.follow_up_required).length, water, examples: visits.length > 0 && visits.every((record) => record.example) };
+  const drinking = visits.filter((record) => waterImproved(record) !== 'unknown');
+  return { drinking: drinking.length, improved: drinking.filter((record) => waterImproved(record) === 'yes').length, visits, households: sum('households_visited'), people: sum('people_present'), followUps: visits.filter((record) => record.follow_up_required).length, water, examples: visits.length > 0 && visits.every((record) => record.example) };
 }
 
 function dashboardView() {
@@ -305,12 +329,12 @@ function recordsView() {
 }
 
 function reportsView() {
-  const { visits, households, people, followUps, water, examples } = totals();
+  const { visits, households, people, followUps, water, examples, drinking, improved } = totals();
   const most = Math.max(1, ...Object.values(water));
   return `<h1>Reports</h1><p class="lede">Totals from confirmed visits on this device.${examples ? ' These are examples until you confirm your first visit.' : ''}</p>
     <dl class="totals"><div><dt>Households visited</dt><dd>${households}</dd></div><div><dt>People present</dt><dd>${people}</dd></div><div><dt>Follow-ups needed</dt><dd>${followUps}</dd></div></dl>
-    <section><h2>Where water comes from</h2>${visits.length ? `<ul class="bars">${Object.entries(water).sort((a, b) => b[1] - a[1]).map(([key, count]) => `<li><span>${esc(displayValue('water_source', key))}</span><span class="bar"><span style="width:${count / most * 100}%"></span></span><strong>${count}</strong></li>`).join('')}</ul>` : '<p class="muted">Confirm a visit to see this.</p>'}</section>
-    <section><h2>Share the records</h2><p>Download confirmed visits as a spreadsheet file. Drafts are left out.</p><button class="button primary" data-action="export-csv" type="button" ${visits.length ? '' : 'disabled'}>Download CSV</button></section>`;
+    <section><h2>Where water comes from</h2>${visits.length ? `<ul class="bars">${Object.entries(water).sort((a, b) => b[1] - a[1]).map(([key, count]) => `<li><span>${esc(displayValue('water_source', key))}</span><span class="bar"><span style="width:${count / most * 100}%"></span></span><strong>${count}</strong></li>`).join('')}</ul><p>${drinking ? `<strong>${improved} of ${drinking}</strong> use an “improved” source, as national surveys define it.` : ''}${visits.length > drinking ? ` ${plural(visits.length - drinking, 'visit')} ${visits.length - drinking === 1 ? 'needs' : 'need'} more detail to tell.` : ''}</p>` : '<p class="muted">Confirm a visit to see this.</p>'}</section>
+    <section><h2>Share the records</h2><p>Download confirmed visits as a spreadsheet file. Drafts are left out.</p><button class="button primary" data-action="export-csv" type="button" ${visits.length ? '' : 'disabled'}>Download CSV</button><p>The data guide explains every column and code.</p><button class="button" data-action="export-guide" type="button">Download data guide</button></section>`;
 }
 
 function settingsView() {
@@ -402,6 +426,34 @@ function choices(key, options, record) {
   return Object.entries(options).map(([value, label]) => `<label class="choice"><input type="radio" name="${key}" value="${value}" ${String(record[key] ?? '') === value ? 'checked' : ''} aria-describedby="source-${key}"><span>${label}</span></label>`).join('');
 }
 
+function choiceList(name, options, selected) {
+  return `<div class="choices">${Object.entries(options).map(([value, label]) => `<label class="choice"><input type="radio" name="${name}" value="${esc(value)}" ${String(selected ?? '') === value ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}</div>`;
+}
+
+function waterDetailField(record) {
+  const detail = WATER_DETAILS[record.water_source];
+  return detail ? `<fieldset class="field sub"><legend class="field-label">${detail.label} <span class="optional">Optional</span></legend>${choiceList('water_detail', detail.options, record.water_detail)}</fieldset>` : '';
+}
+
+const YES_NO = { yes: 'Yes', no: 'No' };
+function extraFields(record) {
+  const { title, questions } = state.questions;
+  if (!questions.length) return '';
+  const answered = questions.filter((question) => !isBlank(record.extra[question.id])).length;
+  const rows = questions.map((question) => {
+    const name = `extra.${question.id}`;
+    const value = record.extra[question.id];
+    if (question.type === 'choice' || question.type === 'yes_no') return `<fieldset class="field"><legend class="field-label">${esc(question.label)}</legend>${choiceList(name, question.type === 'yes_no' ? YES_NO : question.options, value)}</fieldset>`;
+    return `<div class="field"><label class="field-label" for="field-${name}">${esc(question.label)}</label><input id="field-${name}" name="${name}" ${question.type === 'number' ? 'type="number" inputmode="decimal" step="any"' : 'type="text" maxlength="500"'} value="${esc(value ?? '')}"></div>`;
+  }).join('');
+  return `<details class="extra" ${answered ? 'open' : ''}><summary>${esc(title)} <span class="optional">Optional, ${plural(questions.length, 'question')}</span></summary>${rows}</details>`;
+}
+
+function extraAnswer(question, value) {
+  if (isBlank(value)) return '';
+  return question.type === 'yes_no' ? YES_NO[value] || value : question.type === 'choice' ? question.options[value] || value : String(value);
+}
+
 function checkStep(record) {
   const wrap = (key, control, group = false) => {
     const label = fieldLabels[key];
@@ -419,9 +471,11 @@ function checkStep(record) {
       ${wrap('households_visited', input('households_visited', 'type="number" min="1" max="1000" inputmode="numeric"'))}
       ${wrap('people_present', input('people_present', 'type="number" min="0" max="100" inputmode="numeric"'))}
       ${wrap('water_source', `<div class="choices">${choices('water_source', WATER_LABELS, record)}</div>`, true)}
+      ${waterDetailField(record)}
       ${wrap('follow_up_required', `<div class="choices">${choices('follow_up_required', { true: 'Yes', false: 'No' }, record)}</div>`, true)}
       ${record.follow_up_required === true ? wrap('follow_up_type', `<div class="choices">${choices('follow_up_type', FOLLOW_UP_LABELS, record)}</div>`, true) : ''}
       <div class="field"><label class="field-label" for="field-visit_date">Date of visit</label><input id="field-visit_date" name="visit_date" type="date" max="${today()}" value="${esc(record.visit_date)}"></div>
+      ${extraFields(record)}
     </form></div>
     ${deleteDraftMarkup(record)}
     <div class="action-bar"><button class="button primary" data-action="to-confirm" type="button">Continue</button>${record.status === 'draft' ? '<button class="button" data-action="finish-later" type="button">Finish later</button>' : ''}</div>`;
@@ -429,9 +483,10 @@ function checkStep(record) {
 
 function confirmStep(record) {
   const viewing = record.status === 'confirmed' && !state.dirty;
-  const rows = fields.filter(([key]) => key !== 'follow_up_type' || record.follow_up_required).map(([key]) => `<div><dt>${fieldLabels[key]}</dt><dd>${esc(displayValue(key, record[key]))}<span>${record.evidence?.[key] ? 'From your note' : record.example ? 'Example' : 'Entered by you'}</span></dd></div>`).join('');
+  const rows = fields.filter(([key]) => key !== 'follow_up_type' || record.follow_up_required).map(([key]) => `<div><dt>${fieldLabels[key]}</dt><dd>${esc(displayValue(key, record[key]))}${key === 'water_source' && waterDetailLabel(record) ? `: ${esc(waterDetailLabel(record))}` : ''}<span>${record.evidence?.[key] ? 'From your note' : record.example ? 'Example' : 'Entered by you'}</span></dd></div>`).join('');
+  const extras = state.questions.questions.filter((question) => !isBlank(record.extra[question.id])).map((question) => `<div><dt>${esc(question.label)}</dt><dd>${esc(extraAnswer(question, record.extra[question.id]))}<span>Entered by you</span></dd></div>`).join('');
   return `${viewing ? `<div class="flow-head"><button class="icon-button" data-action="step-back" type="button" aria-label="Go back">${icon('back')}</button>${rowState(record)}</div><h1 id="step-title" tabindex="-1">${esc(record.household_code)}</h1>` : flowHeader('Is this right?')}
-    <dl class="receipt">${rows}<div><dt>Date of visit</dt><dd>${dayLabel(record.visit_date)}</dd></div></dl>
+    <dl class="receipt">${rows}${extras}<div><dt>Date of visit</dt><dd>${dayLabel(record.visit_date)}</dd></div></dl>
     <h2>Your note</h2>${notePaper(record)}
     ${viewing ? '<button class="link danger" data-action="delete-visit" type="button">Delete this visit</button>' : ''}
     <div class="action-bar">${viewing ? '<button class="button" data-action="edit-details" type="button">Change details</button>' : `<button class="button primary" data-action="confirm-visit" type="button">${record.status === 'confirmed' ? 'Save changes' : 'Confirm visit'}</button><button class="button" data-action="edit-details" type="button">Change details</button>`}</div>`;
@@ -491,6 +546,7 @@ function dropStaleAnswers() {
     if (record.note.includes(quote)) return;
     delete record.evidence[key];
     record[key] = emptyRecord()[key];
+    if (key === 'water_source') record.water_detail = '';
   });
 }
 
@@ -556,6 +612,7 @@ function fillFromNote(result) {
     record[key] = result.draft[key] ?? emptyRecord()[key];
     if (!isBlank(result.draft[key])) record.evidence[key] = answer.evidence;
   });
+  if (!WATER_DETAILS[record.water_source]?.options[record.water_detail]) record.water_detail = '';
   state.dirty = true;
 }
 
@@ -563,6 +620,7 @@ function acceptSuggestion(key) {
   const answer = state.answers?.[key];
   if (!answer) return;
   state.current[key] = answer.value;
+  if (key === 'water_source') state.current.water_detail = '';
   state.current.evidence[key] = answer.evidence;
   state.dirty = true;
   render();
@@ -575,13 +633,20 @@ function answerChanged(input) {
   const value = input.value.trim();
   state.dirty = true;
   if (key === 'visit_date') { record.visit_date = value || today(); refreshSource('household_code'); return; }
+  if (key === 'water_detail') { record.water_detail = value; return; }
+  if (key.startsWith('extra.')) {
+    const id = key.slice(6);
+    if (value === '') delete record.extra[id]; else record.extra[id] = input.type === 'number' ? Number(value) : value;
+    return;
+  }
   record[key] = input.type === 'number' ? (value === '' ? null : Number(value)) : key === 'follow_up_required' ? value === 'true' : key === 'household_code' ? value.toUpperCase() : value;
   delete record.evidence[key];
   if (isBlank(record[key])) state.manualFields.delete(key); else state.manualFields.add(key);
-  if (key === 'follow_up_required') {
+  if (key === 'follow_up_required' || key === 'water_source') {
     if (!record.follow_up_required) { record.follow_up_type = ''; delete record.evidence.follow_up_type; }
+    if (key === 'water_source') record.water_detail = '';
     render();
-    $(`input[name="follow_up_required"][value="${value}"]`).focus();
+    $(`input[name="${key}"][value="${value}"]`).focus();
   } else {
     refreshSource(key);
     $('.check-note .paper').outerHTML = notePaper(record);
@@ -667,6 +732,7 @@ function forServer(record) {
     ...record,
     household_code: record.household_code || null,
     water_source: record.water_source || null,
+    water_detail: record.water_detail || null,
     follow_up_type: record.follow_up_required ? (followUpTypes.includes(record.follow_up_type) || !record.follow_up_type ? record.follow_up_type || null : 'other') : null
   };
 }
@@ -737,12 +803,46 @@ async function resolveSyncConflict(choice) {
 
 // A leading quote stops spreadsheets from running a note as a formula.
 function csvCell(value) { return `"${String(value ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`; }
+// One list drives both the export and its guide, so they cannot disagree.
+function exportColumns() {
+  const codes = (options) => Object.entries(options).map(([value, label]) => `${value} = ${label}`).join('; ');
+  const allWater = { ...WATER_DETAILS.tap.options, 21: 'Borehole', ...WATER_DETAILS.well.options, 51: 'Rainwater', ...WATER_DETAILS.other.options, 91: 'Surface water' };
+  const plain = (key) => (record) => record[key];
+  return [
+    ['id', 'Unique ID of the visit', '', plain('id')],
+    ['visit_date', 'Date of the visit', 'YYYY-MM-DD', plain('visit_date')],
+    ['household_code', 'Household code', 'HH- followed by letters or numbers', plain('household_code')],
+    ['households_visited', 'Number of households visited', 'Whole number', plain('households_visited')],
+    ['people_present', 'Number of people present at the visit, not household size', 'Whole number', plain('people_present')],
+    ['water_source', 'Main source of drinking water', codes(WATER_LABELS), plain('water_source')],
+    ['water_source_code', 'The same, as a WHO/UNICEF JMP 2018 code. Blank if more detail is needed', codes(allWater), waterCode],
+    ['water_source_improved', 'Whether JMP counts the source as improved', 'yes; no; unknown', waterImproved],
+    ['follow_up_required', 'Whether someone should come back', 'true; false', plain('follow_up_required')],
+    ['follow_up_type', 'What the follow-up is for', codes(FOLLOW_UP_LABELS), plain('follow_up_type')],
+    ...state.questions.questions.map((question) => [`q_${question.id}`, question.label, question.type === 'yes_no' ? codes(YES_NO) : question.type === 'choice' ? codes(question.options) : question.type === 'number' ? 'Number' : 'Text', (record) => record.extra[question.id]]),
+    ['answers_from_note', 'Answers taken from the note. The worker entered or changed the rest', 'Column names separated by spaces', (record) => fields.map(([key]) => key).filter((key) => record.evidence?.[key]).join(' ')],
+    ['note', 'The original note', 'Text. A leading quote mark is added if it could run as a formula', plain('note')],
+    ['status', 'Only confirmed visits are exported', 'confirmed', plain('status')],
+    ['created_at', 'When the visit was started', 'ISO 8601, UTC', plain('created_at')],
+    ['updated_at', 'When the visit was last changed', 'ISO 8601, UTC', plain('updated_at')]
+  ];
+}
+
+function downloadCsv(name, rows) {
+  // The first character tells Excel that the file is UTF-8, so Hausa letters show correctly.
+  const blob = new Blob(['\ufeff' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; link.click(); URL.revokeObjectURL(link.href);
+}
+
 function exportCsv() {
-  const headings = ['id', 'household_code', 'households_visited', 'people_present', 'water_source', 'follow_up_required', 'follow_up_type', 'note', 'status', 'created_at', 'updated_at'];
-  const body = reportableVisits().map((record) => headings.map((heading) => csvCell(record[heading])).join(','));
-  const blob = new Blob([[headings.join(','), ...body].join('\n')], { type: 'text/csv;charset=utf-8' });
-  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `fieldhealth-visits-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(link.href);
-  setNotice('CSV export downloaded.', 'success');
+  const columns = exportColumns();
+  downloadCsv(`fieldhealth-visits-${today()}.csv`, [columns.map(([name]) => name), ...reportableVisits().map((record) => columns.map(([, , , read]) => read(record)))]);
+  setNotice('Visits downloaded.', 'success');
+}
+
+function exportGuide() {
+  downloadCsv('fieldhealth-data-guide.csv', [['column', 'meaning', 'values'], ...exportColumns().map(([name, meaning, values]) => [name, meaning, values])]);
+  setNotice('Data guide downloaded.', 'success');
 }
 
 async function seedDemo() {
@@ -789,6 +889,7 @@ const actions = {
   'confirm-visit': confirmVisit,
   'delete-visit': deleteCurrent,
   'export-csv': exportCsv,
+  'export-guide': exportGuide,
   'use-server-conflict': () => resolveSyncConflict('server'),
   'keep-local-conflict': () => resolveSyncConflict('local'),
   'install-app': installApp,
@@ -825,6 +926,24 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && state.route === 'visit') keepDraft(); });
 }
 
+// Kept on the device, so an organisation's questions also appear offline.
+async function refreshQuestions() {
+  try {
+    const form = await api('/api/questions');
+    const changed = JSON.stringify(form) !== JSON.stringify(state.questions);
+    state.questions = form;
+    try { localStorage.setItem(QUESTIONS_KEY, JSON.stringify(form)); } catch { /* only affects offline use */ }
+    if (changed && state.route === 'visit' && state.step === 'check') render();
+  } catch { /* keep the questions already on this device */ }
+}
+
+function savedQuestions() {
+  try {
+    const form = JSON.parse(localStorage.getItem(QUESTIONS_KEY));
+    if (Array.isArray(form?.questions)) state.questions = form;
+  } catch { /* none saved yet */ }
+}
+
 let retry = 0;
 async function refreshHealth() {
   const before = [state.serverOnline, state.publicDemo, state.aiReady].join();
@@ -834,6 +953,7 @@ async function refreshHealth() {
     state.publicDemo = health.public_demo === true;
     state.aiReady = health.ai === true;
     state.aiCompany = health.ai_company || '';
+    await refreshQuestions();
   } catch {
     state.serverOnline = false;
     // Free hosting sleeps when idle and takes about a minute to wake up.
@@ -859,6 +979,7 @@ window.addEventListener('hashchange', () => { const route = location.hash.slice(
   try {
     document.body.innerHTML = shellMarkup();
     bindEvents();
+    savedQuestions();
     await seedDemo();
     render();
     await refreshHealth();

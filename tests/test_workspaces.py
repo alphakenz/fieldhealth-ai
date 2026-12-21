@@ -85,6 +85,28 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual([v['id'] for v in server.all_visits()], [VISIT['id']])
         self.assertEqual([v['id'] for v in server.all_visits()], [VISIT['id']])
 
+    def test_water_details_must_belong_to_the_water_source(self):
+        self.assertEqual(server.save_visit({**VISIT, 'water_source': 'well', 'water_detail': '31'})['water_detail'], '31')
+        for source, detail in (('borehole', '31'), ('well', '11'), ('well', '99')):
+            with self.subTest(source=source, detail=detail), self.assertRaises(ValueError):
+                server.validate_visit({**VISIT, 'water_source': source, 'water_detail': detail})
+
+    def test_extra_answers_are_checked_for_shape_but_survive_changed_questions(self):
+        server.validate_visit({**VISIT, 'extra': {'a_question_since_removed': 'yes', 'rooms': 3}})
+        for bad in (['x'], {'Bad Name': 1}, {'long': 'x' * 501}, {'nested': {'a': 1}}, {f'q{i}': 1 for i in range(51)}):
+            with self.assertRaises(ValueError): server.validate_visit({**VISIT, 'extra': bad})
+
+    def test_question_file_is_loaded_and_a_broken_one_is_ignored(self):
+        path = Path(self.tmp.name) / 'q.json'
+        with patch.dict(os.environ, {'QUESTIONS_FILE': str(path)}), patch('builtins.print') as printed:
+            self.assertEqual(server.load_questions()['questions'], [])
+            path.write_text(json.dumps({'questions': [{'id': 'rooms', 'label': 'Rooms?', 'type': 'number'}]}), encoding='utf-8')
+            self.assertEqual(self.call('GET', '/api/questions')[1]['questions'][0]['id'], 'rooms')
+            for broken in ('{', '{"questions": [{"id": "a", "label": "A", "type": "choice"}]}', '{"questions": [{"id": "Bad id", "label": "A", "type": "text"}]}', '[]'):
+                path.write_text(broken, encoding='utf-8')
+                self.assertEqual(server.load_questions()['questions'], [])
+            self.assertEqual(printed.call_count, 4)
+
     def test_incomplete_draft_can_sync_but_cannot_be_confirmed(self):
         blank = {**VISIT, 'household_code': None, 'water_source': None, 'follow_up_required': None}
         self.assertEqual(server.save_visit({**blank, 'status': 'draft'})['status'], 'draft')
