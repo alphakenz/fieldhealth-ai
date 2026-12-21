@@ -329,6 +329,7 @@ const STEPS = [['note', 'Note'], ['check', 'Check'], ['confirm', 'Confirm']];
 
 function startVisit(record = null) {
   stopReading();
+  setNotice('');
   const saved = Boolean(record);
   state.current = normalizeRecord(record ? { ...record, evidence: { ...record.evidence } } : emptyRecord());
   state.manualFields = new Set(saved ? fields.map(([key]) => key).filter((key) => !isBlank(record[key]) && !record.evidence?.[key]) : []);
