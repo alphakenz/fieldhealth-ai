@@ -1,29 +1,29 @@
+# Free public demo. Free services sleep after 15 minutes without visitors and
+# lose the server's copy of the records; each visitor's own device keeps theirs.
+# For lasting storage use a paid plan with a disk and point DB_PATH at it.
 services:
   - type: web
     name: fieldhealth-ai
     runtime: python
-    plan: starter
-    buildCommand: python -m compileall -q server.py
+    plan: free
+    region: frankfurt
+    buildCommand: python -m compileall -q server.py evidence.py
     startCommand: python server.py
     healthCheckPath: /api/health
-    disk:
-      name: fieldhealth-records
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: DB_PATH
-        value: /var/data/fieldhealth.db
-      - key: APP_TOKEN
-        generateValue: true
+        value: /tmp/fieldhealth.db
       - key: PUBLIC_DEMO
         value: "true"
       - key: AI_PROVIDER
-        value: backboard
-      - key: BACKBOARD_API_KEY
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemma-4-26b-a4b-it
+      - key: GEMINI_API_KEY
         sync: false
-      - key: BACKBOARD_PROVIDER
-        sync: false
-      - key: BACKBOARD_MODEL
-        sync: false
+      - key: AI_DAILY_LIMIT
+        value: "200"
+      - key: AI_VISITOR_DAILY_LIMIT
+        value: "20"

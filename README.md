@@ -6,7 +6,7 @@
 
 FieldHealth AI is a mobile-friendly community outreach workspace. A worker can record a fictional household visit outside, save it without connectivity, review a structured AI draft when the model service is reachable, and confirm the visit for supervisor reporting.
 
-The workflow includes offline drafts, required-field checks, a visit register, administrative follow-ups, a dashboard, and CSV / JSON exports. The model organizes observations; the worker checks the result. This prototype handles administrative field reporting rather than diagnosis or treatment.
+The workflow includes offline drafts, required-field checks, a visit register, administrative follow-ups, a dashboard, and CSV export. The model organizes observations; the worker checks the result. This prototype handles administrative field reporting rather than diagnosis or treatment.
 
 
 ## Run locally
@@ -19,11 +19,22 @@ export APP_TOKEN='choose-a-long-random-team-key'
 python server.py
 ```
 
-Open http://localhost:8000. In private mode, use **Settings → Demo access** to enter the code configured for the server. For the hackathon's public demo, set `PUBLIC_DEMO=true`; everyone can use sync and inference without entering a code. The app starts with five fictional examples so judges can explore the dashboard immediately. The browser must open the app online once before offline reload works.
+Open http://localhost:8000. In private mode, use **Settings → Team access code** to enter the code configured for the server. For the hackathon's public demo, set `PUBLIC_DEMO=true`; everyone can use sync and inference without entering a code. The app starts with five fictional examples so judges can explore the dashboard immediately. The browser must open the app online once before offline reload works.
 
 ## Enable genuine AI extraction
 
-The preferred path is genuine model extraction. If a model response is unavailable or malformed, the server can recover only explicit facts that are plainly present in the note; it never invents missing values. If inference is unconfigured, the interface reports that and keeps manual capture available.
+The preferred path is genuine model extraction. The model must quote the words behind each answer, and the server checks every answer against the note (see below). If the model's reply cannot be read, simple word rules are used instead, and the screen says so. If inference is unconfigured, the interface reports that and keeps manual capture available.
+
+### Gemma 4 through Google AI Studio (free tier)
+
+```bash
+export AI_PROVIDER=gemini
+export GEMINI_API_KEY='your-key'
+export GEMINI_MODEL=gemma-4-26b-a4b-it   # the default
+python server.py
+```
+
+On the free tier Google may use what is sent to improve its products, so this is for made-up notes only.
 
 ### Local open-weight Gemma through Ollama
 
@@ -36,6 +47,8 @@ export OLLAMA_MODEL=gemma3:1b
 export APP_TOKEN='choose-a-long-random-team-key'
 python server.py
 ```
+
+Without a graphics card, the first answer can take several minutes while the model loads. The server loads it at startup and says when it is ready. On a computer with 8 GB of memory, use `gemma3:1b`. `OLLAMA_TIMEOUT` sets how long to wait, in seconds (default 300).
 
 Ollama must be reachable from the **server**, not merely from the phone. This enables local inference when the phone can reach that computer; it does not provide on-phone offline inference. Model download requires internet access. Record the exact model tag and digest from `ollama list` for submission evidence.
 
@@ -62,22 +75,28 @@ Expected administrative facts: HH-014, five present, unknown water source, follo
 
 - IndexedDB stores drafts, confirmed visits, AI assessments, and pending sync records.
 - Service worker caches the interface for offline reload after first use.
-- The mobile-first PWA separates Today, New visit, Records, Reports, and Settings, with a prominent AI Field Assistant.
+- A visit has three steps: **Note** (speak or type), **Check** (correct the answers and fill the gaps) and **Confirm**. A draft is saved at each step.
+- The words behind each answer are highlighted in the worker's note.
 - Household count and people-present count are separate fields, so “five households” is never confused with “five people.”
+- Every AI answer is checked against the note: **found** (filled in), **please check** (the worker decides), **left blank** (the note does not support it) or **not found**. The rules are in `evidence.py`.
+- AI requests in the public demo are capped per day (`AI_DAILY_LIMIT`, `AI_VISITOR_DAILY_LIMIT`).
 - AI proposals remain editable and separate from the original observation.
 - Confirmed records contribute to reporting; drafts are excluded from report exports.
 - UUIDs and revision checks provide idempotent retries and explicit conflict resolution. Duplicate household/date visits are blocked, and saved visits can be deleted.
 - Supervisor dashboard shows real local counts and follow-up status.
-- CSV escapes spreadsheet formula prefixes; JSON backups include all local records.
-- Shared team-key protection covers API records and inference. Key is kept in tab session storage; provider keys remain server-side.
+- CSV export contains confirmed visits only and neutralises spreadsheet formulas.
+- Built-in examples stay on the device: they never sync, and leave the totals once you add a visit.
+- A problem with one visit is reported by name and does not stop the others from syncing.
+- In the public demo, each browser gets its own private workspace, so visitors cannot see or delete each other's records.
+- In private mode, shared team-key protection covers API records and inference. Key is kept in tab session storage; provider keys remain server-side.
 
-## Deploy to Render
+## Put the demo online for free
 
-Push the **contents of this folder** to a new GitHub repository, then create a Render Blueprint from `render.yaml`. The blueprint uses a paid web service with a 1 GB persistent disk; review the quoted charge and your available promotional credit before activating it. Free ephemeral storage is unsuitable for this SQLite implementation.
+1. Create an API key at [Google AI Studio](https://aistudio.google.com/apikey). Keep it out of the code and out of GitHub.
+2. In Render, choose **New → Blueprint** and select this repository. `render.yaml` sets everything up on the free plan.
+3. Paste the key into `GEMINI_API_KEY` when Render asks for it.
 
-Set `BACKBOARD_API_KEY`, `BACKBOARD_PROVIDER`, and `BACKBOARD_MODEL` in Render. The included Blueprint sets `PUBLIC_DEMO=true` for the hackathon, so judges do not need an access code. Keep the generated `APP_TOKEN` as a fallback, then change `PUBLIC_DEMO` to `false` and redeploy after the event to restore code-protected access. Use a separate synthetic demo workspace and do not expose any private access token.
-
-For a UI-only public demonstration, use `AI_PROVIDER=none`; describe that limitation explicitly. To demonstrate eligible AI, configure and run the genuine model adapter and save input/output evidence. No Render deployment or public GitHub repository has been created by this package.
+Free services sleep after 15 minutes without visitors, so the first visit then takes about a minute. The server's copy of the records is lost when it sleeps, but each visitor's own device keeps theirs. Use a paid plan with a disk for lasting storage.
 
 ## Tests
 
@@ -85,17 +104,19 @@ For a UI-only public demonstration, use `AI_PROVIDER=none`; describe that limita
 python -m unittest discover -s tests -v
 ```
 
-Tests cover idempotent sync, conflict detection, confirmation requirements, duplicate protection, deletion, strict extraction validation, and adapter payloads. Model adapter tests use mocked provider responses and do **not** prove model accuracy or live API connectivity.
+The browser tests run the worker's flow in a real browser and are skipped unless Playwright is installed (`pip install playwright && playwright install chromium`).
+
+Tests cover workspace separation, idempotent sync, conflict detection, confirmation requirements, duplicate protection, deletion, strict extraction validation, and adapter payloads. Model adapter tests use mocked provider responses and do **not** prove model accuracy or live API connectivity.
 
 ## Architecture and boundaries
 
 This MVP uses a lightweight JavaScript interface and Python standard-library service instead of the previously proposed Next.js / FastAPI stack. SQLite on a persistent disk replaces PostgreSQL for this single-instance demo. It keeps setup small and the server and interface on one origin.
 
-The prototype has one shared team workspace, not individual worker accounts, roles, or organization isolation. It is for fictional data only. Browser data is not encrypted by the application and may be cleared by device settings. Identifier checks block obvious Nigerian phone numbers and email addresses; they are not comprehensive de-identification. Do not put real household or patient data in the notes.
+In private mode the prototype has one shared team workspace, not individual worker accounts, roles, or organization isolation. A public demo workspace is protected only by a random ID held in the browser, which is suitable for fictional data, not real records. It is for fictional data only. Browser data is not encrypted by the application and may be cleared by device settings. Identifier checks block obvious Nigerian phone numbers and email addresses; they are not comprehensive de-identification. Do not put real household or patient data in the notes.
 
-It does not diagnose, prescribe, integrate with DHIS2, provide on-device inference, implement background closed-app sync, or claim production clinical readiness. AI accuracy, provider eligibility, live deployment, and multi-device field performance require real verification before submission.
+It does not diagnose, prescribe, integrate with DHIS2, provide on-device inference, implement background closed-app sync, or claim production clinical readiness. The evidence rules reduce wrong values but cannot catch every one: unusual wording can still mislead them, and their Hausa and Pidgin vocabulary is small and has not been reviewed by fluent speakers. The worker's review remains essential. AI accuracy, provider eligibility, live deployment, and multi-device field performance require real verification before submission.
 
-See the [documentation hub](docs/README.md), [submission write-up](docs/submission.md), and [verification record](docs/verification.md).
+See the [documentation guide](docs/About.md), [submission write-up](docs/submission.md), and [verification record](docs/verification.md).
 
 ## Primary references
 
@@ -105,4 +126,4 @@ See the [documentation hub](docs/README.md), [submission write-up](docs/submissi
 - Render persistent disks: https://render.com/docs/disks
 - Render Blueprint: https://render.com/docs/blueprint-spec
 
-Code is MIT licensed. Model weights and external services retain their own licenses and terms.
+Code is MIT licensed. The Atkinson Hyperlegible Next font is under the SIL Open Font License (`public/fonts/LICENSE.txt`). Model weights and external services retain their own licenses and terms.

@@ -1,6 +1,7 @@
 const APP_DB = 'fieldhealth-pwa';
 const APP_STORE = 'visits';
 const DEMO_CODE_KEY = 'fieldhealth_demo_code';
+const WORKSPACE_KEY = 'fieldhealth_workspace';
 
 const fields = [
   ['household_code', 'Household code'],
@@ -11,38 +12,70 @@ const fields = [
   ['follow_up_type', 'Follow-up type']
 ];
 
+const fieldLabels = {
+  household_code: 'Household code',
+  households_visited: 'Households visited',
+  people_present: 'People present',
+  water_source: 'Where do they get water?',
+  follow_up_required: 'Should someone come back?',
+  follow_up_type: 'What is the follow-up for?'
+};
+
 const state = {
   route: 'dashboard',
+  step: 'note',              // note, check, confirm or done
   records: [],
-  current: null,
-  captureMode: 'speak',
-  manualFields: new Set(),
-  aiHasAnalyzed: false,
-  aiNote: '',
-  aiResult: null,
+  current: null,             // the visit being written or viewed
+  manualFields: new Set(),   // answers the worker typed; the AI never changes these
+  answers: null,             // the latest AI answers and their evidence
+  showMissing: false,
+  dirty: false,
+  aiReady: false,
+  aiCompany: '',             // set when notes are sent to an outside company
   aiBusy: false,
+  reading: null,             // lets the worker cancel a slow AI answer
+  aiError: '',
   listening: false,
   installPrompt: null,
   serverOnline: false,
   publicDemo: false,
-  syncConflict: null,
-  lastError: ''
+  syncConflict: null
 };
 
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `visit-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
 const nowIso = () => new Date().toISOString();
-const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : 'Not recorded';
+const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD on the worker's own calendar
 const numberValue = (value) => value === null || value === undefined ? '' : String(value);
 const token = () => sessionStorage.getItem(DEMO_CODE_KEY) || '';
+
+// In the public demo, this random ID keeps one visitor's records apart from another's.
+let workspaceId = '';
+function workspace() {
+  if (workspaceId) return workspaceId;
+  try { workspaceId = localStorage.getItem(WORKSPACE_KEY) || ''; } catch { /* storage unavailable */ }
+  if (!workspaceId) {
+    workspaceId = uid();
+    try { localStorage.setItem(WORKSPACE_KEY, workspaceId); } catch { /* lasts for this page only */ }
+  }
+  return workspaceId;
+}
+
+// Built-in examples let people explore the app. They never leave the device,
+// and they drop out of the totals once the worker has a visit of their own.
+const waitingToSync = (record) => !record.synced && !record.example;
+function reportableVisits() {
+  const own = state.records.filter((record) => !record.example);
+  return (own.length ? own : state.records).filter((record) => record.status === 'confirmed');
+}
 
 function emptyRecord() {
   return {
     id: uid(),
     activity: 'household_visit',
     community: 'Fictional demo workspace',
-    visit_date: new Date().toISOString().slice(0, 10),
+    visit_date: today(),
     follow_up_status: 'open',
     server_revision: 0,
     sync_state: 'pending',
@@ -50,9 +83,10 @@ function emptyRecord() {
     households_visited: null,
     people_present: null,
     water_source: '',
-    follow_up_required: false,
+    follow_up_required: null,
     follow_up_type: '',
     note: '',
+    evidence: {},              // the words in the note behind each answer
     status: 'draft',
     created_at: nowIso(),
     updated_at: nowIso(),
@@ -62,8 +96,11 @@ function emptyRecord() {
 
 function normalizeRecord(record) {
   const normalized = { ...emptyRecord(), ...record };
+  normalized.evidence = { ...normalized.evidence };
+  normalized.note = normalized.note || '';
   if (normalized.follow_up_required === 'true') normalized.follow_up_required = true;
   if (normalized.follow_up_required === 'false') normalized.follow_up_required = false;
+  if (normalized.follow_up_required === '' || normalized.follow_up_required === undefined) normalized.follow_up_required = null;
   return normalized;
 }
 
@@ -123,6 +160,7 @@ function setNotice(message, type = 'info') {
 
 async function api(path, options = {}) {
   const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) };
+  headers['X-Workspace'] = workspace();
   if (token()) headers.Authorization = `Bearer ${token()}`;
   const response = await fetch(path, { ...options, headers });
   let body = {};
@@ -151,8 +189,9 @@ function fieldIssueMap(record) {
   if (!record.household_code || !/^HH-[A-Za-z0-9-]{1,30}$/.test(record.household_code)) issues.household_code = 'Add a household code like HH-014.';
   if (!record.households_visited || Number(record.households_visited) < 1) issues.households_visited = 'Add the number of households visited.';
   if (record.people_present === null || record.people_present === '' || Number(record.people_present) < 0) issues.people_present = 'Add the number of people present.';
-  if (!record.water_source) issues.water_source = 'Choose a water source.';
-  if (record.follow_up_required && !record.follow_up_type) issues.follow_up_type = 'Choose a follow-up type.';
+  if (!record.water_source) issues.water_source = 'Say where they get water. Choose “Not recorded” if you didn’t ask.';
+  if (record.follow_up_required === null) issues.follow_up_required = 'Say whether someone should come back.';
+  if (record.follow_up_required && !record.follow_up_type) issues.follow_up_type = 'Say what the follow-up is for.';
   const duplicate = duplicateVisit(record);
   if (duplicate) issues.household_code = `A visit for ${duplicate.household_code} already exists for ${duplicate.visit_date}.`;
   return issues;
@@ -163,301 +202,502 @@ function qualityIssues(record) {
 }
 
 function pendingCount() {
-  return state.records.filter((record) => !record.synced).length;
+  return state.records.filter(waitingToSync).length;
 }
 
 function connectionStatus() {
-  const pending = pendingCount();
-  if (navigator.onLine === false) return { className: 'offline', label: 'Offline · saved on device' };
-  if (state.syncConflict) return { className: 'conflict', label: 'Conflict · choose a copy' };
-  if (!token() && !state.publicDemo) return { className: 'attention', label: 'Online · demo code needed' };
-  if (pending) return { className: 'pending', label: `Waiting to sync (${pending})` };
-  if (state.publicDemo && state.serverOnline) return { className: 'online', label: 'Public demo · online' };
-  if (state.serverOnline) return { className: 'online', label: 'Synced' };
-  return { className: 'offline', label: 'Saved on device' };
+  if (navigator.onLine === false) return ['offline', 'Offline'];
+  if (state.syncConflict) return ['problem', 'Needs a choice'];
+  if (!state.serverOnline) return ['offline', 'Connecting…'];
+  if (!token() && !state.publicDemo) return ['offline', 'Access code needed'];
+  return pendingCount() ? ['waiting', 'Online'] : ['online', 'All synced'];
 }
 
 function connectionMarkup() {
-  const status = connectionStatus();
-  return `<span id="connection" class="connection status-chip ${status.className}" role="status" aria-live="polite"><span class="status-mark" aria-hidden="true"></span>${status.label}</span>`;
+  const [status, label] = connectionStatus();
+  return `<span id="connection" class="connection ${status}" role="status">${label}</span>`;
 }
 
-function attentionMarkup() {
-  const items = [];
-  if (state.syncConflict) items.push({ label: 'Sync conflict', detail: 'Choose which copy to keep in Records.', action: 'records' });
-  state.records.filter((record) => !record.synced).slice(0, 3).forEach((record) => {
-    items.push({ label: record.household_code || 'Uncoded household', detail: record.status === 'draft' ? 'Complete the missing details before confirmation.' : 'Saved on this device and waiting to sync.', action: 'edit', id: record.id });
-  });
-  if (!items.length) return '';
-  const rows = items.map((item) => {
-    const attributes = item.action === 'edit' ? `data-action="edit-record" data-id="${esc(item.id)}"` : 'data-route="records"';
-    return `<button class="attention-row" ${attributes} type="button"><span class="attention-mark" aria-hidden="true">!</span><span><strong>${esc(item.label)}</strong><small>${esc(item.detail)}</small></span><span class="attention-arrow" aria-hidden="true">›</span></button>`;
-  }).join('');
-  return `<section class="attention-card" aria-labelledby="attention-title"><div class="card-heading"><div><p class="eyebrow">Needs attention</p><h2 id="attention-title">Keep your fieldwork moving</h2></div><span class="attention-count">${items.length}</span></div><div class="attention-list">${rows}</div></section>`;
-}
+const icons = {
+  dashboard: '<path d="M4 11.5 12 5l8 6.5V20h-5.5v-5h-5v5H4z"/>',
+  records: '<path d="M6 4h12v16H6zM9 9h6M9 13h6"/>',
+  reports: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>'
+};
+const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
+const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const dayLabel = (value) => value ? new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${value}T12:00:00`)) : 'No date';
+const isBlank = (value) => value === null || value === undefined || value === '';
 
-function navIcon(name) {
-  const paths = {
-    today: '<path d="M4 5.5h16M6.5 3v5M17.5 3v5M5 9.5h14v10H5z"/><path d="M8 13h3M13 13h3M8 16h3"/>',
-    visit: '<path d="M12 5v14M5 12h14"/>',
-    records: '<path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
-    settings: '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19 13.5 1.2 1-.1 1.8-1.5.8-.4 1.4.8 1.5-1.3 1.3-1.5-.8-1.4.4-.8 1.5-1.8.1-1-1.2-1.4-.4-1.5.8-1.3-1.3.8-1.5-.4-1.4-1.5-.8-.1-1.8 1.2-1  .4-1.4- .8-1.5 1.3-1.3 1.5.8 1.4-.4.8-1.5 1.8-.1 1 1.2 1.4.4Z"/>'
-  };
-  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+const WATER_LABELS = { borehole: 'Borehole', tap: 'Tap', well: 'Well', surface_water: 'Stream, river or pond', rainwater: 'Rainwater', other: 'Other', not_recorded: 'Not recorded' };
+const FOLLOW_UP_LABELS = { health_education: 'Health education', administrative: 'Administrative', other: 'Other' };
+function displayValue(key, value) {
+  if (isBlank(value)) return 'Not answered';
+  if (key === 'follow_up_required') return value ? 'Yes' : 'No';
+  if (key === 'water_source') return WATER_LABELS[value] || value;
+  if (key === 'follow_up_type') return FOLLOW_UP_LABELS[value] || value;
+  return String(value);
 }
 
 function navMarkup() {
-  const items = [['dashboard', 'Today', 'today'], ['visit', 'New visit', 'visit'], ['records', 'Records', 'records'], ['settings', 'Settings', 'settings']];
-  return items.map(([route, label, icon]) => `<a class="nav-link ${state.route === route ? 'active' : ''}" href="#${route}" data-route="${route}">${navIcon(icon)}<span>${label}</span></a>`).join('');
-}
-
-function micIcon() {
-  return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg>';
+  return [['dashboard', 'Today'], ['records', 'Records'], ['reports', 'Reports'], ['settings', 'Settings']]
+    .map(([route, label]) => `<a class="nav-link" href="#${route}" data-route="${route}" ${state.route === route ? 'aria-current="page"' : ''}>${icon(route)}<span>${label}</span></a>`).join('');
 }
 
 function shellMarkup() {
   return `
     <a class="skip-link" href="#main">Skip to content</a>
-    <aside class="app-sidebar">
-      <a class="brand" href="#dashboard" aria-label="FieldHealth home"><span class="brand-mark">FH</span><span><strong>FieldHealth</strong><small>Field reporting workspace</small></span></a>
-      <nav class="primary-nav" aria-label="Primary navigation">${navMarkup()}</nav>
-      <div class="sidebar-foot"><span class="offline-dot"></span><span id="sidebar-status">Local-first workspace</span></div>
-    </aside>
-    <div class="app-shell">
-      <header class="topbar">
-        <div><p class="eyebrow">FieldHealth AI</p><h1 id="page-title">Today</h1></div>
-        <div class="topbar-actions">${connectionMarkup()}<button id="sync" class="button secondary" type="button">Sync <span id="pending">0</span></button></div>
-      </header>
-      <main id="main" tabindex="-1"></main>
-      <nav class="mobile-nav" aria-label="Mobile navigation">${navMarkup()}</nav>
-      <div id="notice" class="notice" role="status" hidden></div>
-    </div>`;
+    <header class="topbar">
+      <a class="brand" href="#dashboard" data-route="dashboard" aria-label="FieldHealth, go to Today"><img src="/icon.svg" alt="" width="36" height="36"><span>FieldHealth</span></a>
+      <div class="topbar-actions">${connectionMarkup()}<button id="sync" class="button quiet" type="button">Sync <span id="pending"></span></button></div>
+    </header>
+    <nav class="main-nav" aria-label="Main">${navMarkup()}</nav>
+    <main id="main" tabindex="-1"></main>
+    <div id="notice" class="notice" role="status" hidden></div>`;
+}
+
+function rowState(record) {
+  if (record.example) return '<span class="tag">Example</span>';
+  if (record.status === 'draft') return '<span class="tag warn">Draft</span>';
+  return record.synced ? '<span class="tag ok">Synced</span>' : '<span class="tag">Not synced yet</span>';
+}
+
+function visitRows(records) {
+  return `<ul class="rows">${records.map((record) => `<li><button class="row" data-action="open-visit" data-id="${esc(record.id)}" type="button"><span class="row-main"><strong>${esc(record.household_code || 'No household code yet')}</strong><span>${record.status === 'draft' && record.note ? esc(record.note.slice(0, 70)) : `${dayLabel(record.visit_date)}, ${isBlank(record.people_present) ? 'people not counted' : plural(record.people_present, 'person', 'people') + ' present'}`}</span></span>${rowState(record)}</button></li>`).join('')}</ul>`;
+}
+
+function totals() {
+  const visits = reportableVisits();
+  const sum = (key) => visits.reduce((total, record) => total + Number(record[key] || 0), 0);
+  const water = {};
+  visits.forEach((record) => { const key = record.water_source || 'not_recorded'; water[key] = (water[key] || 0) + 1; });
+  return { visits, households: sum('households_visited'), people: sum('people_present'), followUps: visits.filter((record) => record.follow_up_required).length, water, examples: visits.length > 0 && visits.every((record) => record.example) };
 }
 
 function dashboardView() {
-  const confirmed = state.records.filter((record) => record.status === 'confirmed');
-  const households = confirmed.reduce((total, record) => total + Number(record.households_visited || 0), 0);
-  const people = confirmed.reduce((total, record) => total + Number(record.people_present || 0), 0);
-  const followUps = confirmed.filter((record) => record.follow_up_required).length;
-  const ai = state.aiResult;
-  return `
-    <section class="welcome-row"><div><p class="eyebrow accent">Good fieldwork starts with a clear note</p><h2>Turn a spoken observation into a ready-to-review visit.</h2><p class="lede">Use the assistant to capture what you see in plain language. It suggests structured fields while keeping your original note for review.</p></div><button class="button primary-action" data-action="new-visit" type="button">Start a visit</button></section>
-    <section class="ai-card" aria-labelledby="assistant-title">
-      <div class="ai-card-heading"><div class="ai-badge">AI</div><div><p class="eyebrow accent">FieldHealth AI</p><h2 id="assistant-title">AI Field Assistant</h2><p>Speak or type a field note. The assistant finds counts, water sources, and follow-up needs while leaving your original words intact.</p></div><span class="ai-live">Ready</span></div>
-      <div class="assistant-input"><label for="ai-note">What did you observe?</label><div class="input-with-action"><textarea id="ai-note" rows="4" placeholder="Example: We visited five households. Two people were present at each home. Three use a borehole. One household needs a follow-up visit.">${esc(state.aiNote)}</textarea><button id="ai-voice" class="voice-button ${state.listening ? 'listening' : ''}" type="button" aria-label="Use voice input">${micIcon()}<span>${state.listening ? 'Listening…' : 'Speak'}</span></button></div><div class="assistant-actions"><span class="hint">Tip: tap your phone keyboard microphone if browser voice input is unavailable.</span><button id="analyze" class="button primary" type="button" ${state.aiBusy ? 'disabled' : ''}>${state.aiBusy ? 'Analyzing…' : 'Analyze note'}</button></div></div>
-      ${ai ? aiResultMarkup(ai) : '<div class="ai-empty"><strong>Your original words stay visible.</strong><span>After analysis, review each suggestion before saving the visit.</span></div>'}
-    </section>
-    ${attentionMarkup()}
-    <section class="section-heading"><div><p class="eyebrow">Confirmed activity</p><h2>Your field snapshot</h2></div><button class="text-button" data-route="reports" type="button">Open reports</button></section>
-    <section class="metrics metrics-four"><article class="metric-card"><span>Households visited</span><strong>${households}</strong><small>Confirmed visits</small></article><article class="metric-card"><span>People reached</span><strong>${people}</strong><small>Present during visits</small></article><article class="metric-card"><span>Follow-ups</span><strong>${followUps}</strong><small>Need attention</small></article><article class="metric-card"><span>Pending sync</span><strong>${pendingCount()}</strong><small>${state.serverOnline ? 'Ready to sync' : 'Saved on this device'}</small></article></section>
-    ${state.records.length ? `<section class="card recent-card"><div class="card-heading"><div><p class="eyebrow">Recent records</p><h2>Latest visits</h2></div><button class="text-button" data-route="records" type="button">View all</button></div>${recentRows(state.records.slice(0, 3))}</section>` : '<section class="empty-card"><div class="empty-icon">+</div><h2>Your first visit starts here</h2><p>Capture a household visit and it will remain available even when you lose connection.</p><button class="button primary" data-action="new-visit" type="button">Create visit</button></section>'}`;
-}
-
-function aiResultMarkup(result) {
-  const extraction = result.extraction || result.draft || {};
-  const rows = fields.map(([key, label]) => `<div class="suggestion-row"><span>${label}</span><strong>${esc(extraction[key] === null || extraction[key] === undefined || extraction[key] === '' ? 'Not found in notes' : extraction[key])}</strong></div>`).join('');
-  const applied = result.applied;
-  const actions = applied
-    ? '<p class="ai-applied-note"><span aria-hidden="true">✓</span><span>These values were filled into the visit details below. Review anything marked <strong>Needs attention</strong>.</span></p><button class="text-button" data-action="clear-ai" type="button">Clear result</button>'
-    : '<button class="button primary" data-action="use-extraction" type="button">Review in visit form</button><button class="text-button" data-action="clear-ai" type="button">Clear result</button>';
-  return `<div class="ai-result"><div class="result-header"><div><p class="eyebrow accent">${applied ? 'AI values applied' : 'AI proposal'}</p><h3>${applied ? 'Check the visit details' : result.quality?.is_confirmable ? 'The note is ready to review' : 'A few details still need your input'}</h3></div><span class="confidence-pill">${applied ? 'Review now' : result.quality?.is_confirmable ? 'Good coverage' : 'Needs review'}</span></div><div class="suggestions-grid">${rows}</div><div class="original-note"><span>Original note</span><p>${esc(result.original_note || state.aiNote)}</p></div><div class="result-actions">${actions}</div></div>`;
-}
-
-function recentRows(records) {
-  return `<div class="recent-list">${records.map((record) => `<button class="recent-row" data-action="edit-record" data-id="${esc(record.id)}" type="button"><span class="record-status ${record.status}"></span><span class="recent-main"><strong>${esc(record.household_code || 'Uncoded household')}</strong><small>${dateLabel(record.updated_at)} · ${record.households_visited || 0} household${Number(record.households_visited) === 1 ? '' : 's'}</small></span><span class="row-state">${record.status === 'confirmed' ? 'Confirmed' : 'Draft'}<span aria-hidden="true">›</span></span></button>`).join('')}</div>`;
-}
-
-function displayLabel(value) {
-  return String(value || 'Not recorded').replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const drafts = state.records.filter((record) => record.status === 'draft');
+  const done = state.records.filter((record) => record.status === 'confirmed');
+  const { visits, people, followUps, examples } = totals();
+  return `<section class="start"><h1>Write what you saw. We’ll help with the form.</h1><p>Speak or type a short note about the visit, check the details, then confirm. It works without internet.</p><button class="button primary large" data-action="new-visit" type="button">Start a visit</button></section>
+    ${syncConflictMarkup()}
+    ${drafts.length ? `<section><h2>Finish these visits</h2>${visitRows(drafts.slice(0, 5))}</section>` : ''}
+    <section><h2>So far</h2><p class="summary"><strong>${plural(visits.length, 'visit')}</strong> confirmed, <strong>${plural(people, 'person', 'people')}</strong> present, <strong>${plural(followUps, 'follow-up')}</strong> needed.</p>${examples ? '<p class="muted">These are examples. They leave the totals when you save your first visit.</p>' : ''}</section>
+    ${done.length ? `<section><div class="section-head"><h2>Recent visits</h2><button class="link" data-route="records" type="button">See all</button></div>${visitRows(done.slice(0, 3))}</section>` : ''}`;
 }
 
 function syncConflictMarkup() {
   const conflict = state.syncConflict;
   if (!conflict) return '';
-  const local = conflict.local || {};
-  const server = conflict.server || {};
-  return `<section class="card sync-conflict" role="alert" aria-labelledby="sync-conflict-title"><p class="eyebrow accent">Sync needs a choice</p><h3 id="sync-conflict-title">This visit changed in two places</h3><p class="muted">Choose which version to keep. Your local version stays on this device until you decide.</p><div class="conflict-compare"><div><strong>Your device</strong><span>${esc(local.household_code || 'Uncoded')} · ${esc(local.note || 'No note')}</span></div><div><strong>Online copy</strong><span>${esc(server.household_code || 'Uncoded')} · ${esc(server.note || 'No note')}</span></div></div><div class="conflict-actions"><button class="button secondary" data-action="use-server-conflict" type="button">Use online copy</button><button class="button primary" data-action="keep-local-conflict" type="button">Keep my copy</button></div></section>`;
-}
-
-function visitView() {
-  const record = normalizeRecord(state.current || emptyRecord());
-  const issues = qualityIssues(record);
-  return `<section class="page-intro"><div><p class="eyebrow accent">Household visit</p><h2>${record.status === 'confirmed' ? 'Review confirmed visit' : 'New household visit'}</h2><p class="lede">Complete the quick facts, then review the note before confirming.</p></div><span class="save-state ${record.synced ? 'synced' : ''}">${record.synced ? 'Synced' : record.status === 'confirmed' ? 'Saved locally' : 'Draft'}</span></section>
-    <div class="visit-layout"><form id="visit-form" class="card visit-form" novalidate><div class="form-card-heading"><div><p class="eyebrow">Step 1</p><h3>Visit facts</h3></div><span class="required-note">Required fields marked *</span></div><div class="form-grid"><label>Household code<input name="household_code" value="${esc(record.household_code)}" placeholder="Example: HH-014" autocomplete="off"></label><label>Households visited *<input name="households_visited" type="number" min="1" max="1000" inputmode="numeric" value="${numberValue(record.households_visited)}"></label><label>People present *<input name="people_present" type="number" min="0" max="100" inputmode="numeric" value="${numberValue(record.people_present)}"></label><label>Water source *<select name="water_source"><option value="">Choose one</option>${['borehole', 'tap', 'well', 'surface_water', 'rainwater', 'other'].map((value) => `<option value="${value}" ${record.water_source === value ? 'selected' : ''}>${value.replace('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>`).join('')}</select></label><label>Follow-up needed<select name="follow_up_required"><option value="false" ${!record.follow_up_required ? 'selected' : ''}>No</option><option value="true" ${record.follow_up_required ? 'selected' : ''}>Yes</option></select></label><label>Follow-up type<input name="follow_up_type" value="${esc(record.follow_up_type)}" placeholder="Example: water treatment"></label></div><div class="form-divider"></div><div class="form-card-heading note-heading"><div><p class="eyebrow">Step 2</p><h3>Observation note</h3></div><button id="form-voice" class="small-button" type="button">${state.listening ? 'Listening…' : 'Speak note'}</button></div><p class="field-help">Use your voice or type naturally. The original note is kept with the visit.</p><textarea name="note" rows="6" placeholder="Describe what you observed in the community…">${esc(record.note)}</textarea><div class="form-actions"><button class="button secondary" data-action="cancel-visit" type="button">Cancel</button><button class="button primary" type="submit">${record.status === 'confirmed' ? 'Save changes' : 'Save visit'}</button></div></form><aside class="review-rail"><div class="card"><p class="eyebrow accent">Before you confirm</p><h3>Quick quality check</h3>${issues.length ? `<ul class="issue-list">${issues.map((issue) => `<li>${esc(issue)}</li>`).join('')}</ul><p class="rail-copy">You can save this as a draft and finish it later.</p>` : '<div class="ready-state"><span>✓</span><p><strong>Looks complete</strong><br>Review the details, then save the visit.</p></div>'}</div><div class="card assistant-tip"><div class="ai-badge small">AI</div><h3>Need help structuring the note?</h3><p>Go to Today and use the AI Field Assistant. It will suggest values without replacing your original words.</p><button class="text-button" data-route="dashboard" type="button">Open assistant</button></div></aside></div>`;
+  const differs = [...fields.map(([key, label]) => [key, label]), ['note', 'Note']].filter(([key]) => String(conflict.local?.[key] ?? '') !== String(conflict.server?.[key] ?? ''));
+  const show = (record, key) => key === 'note' ? record?.note || 'No note' : displayValue(key, record?.[key]);
+  return `<section class="conflict" role="alert"><h2>${esc(conflict.server.household_code || 'This visit')} was changed in two places</h2><p>Choose the copy to keep. Nothing is replaced until you decide.</p><table><thead><tr><th scope="col">Detail</th><th scope="col">This device</th><th scope="col">Online</th></tr></thead><tbody>${differs.map(([key, label]) => `<tr><th scope="row">${label}</th><td>${esc(show(conflict.local, key))}</td><td>${esc(show(conflict.server, key))}</td></tr>`).join('')}</tbody></table><div class="actions"><button class="button primary" data-action="keep-local-conflict" type="button">Keep this device’s copy</button><button class="button" data-action="use-server-conflict" type="button">Use the online copy</button></div></section>`;
 }
 
 function recordsView() {
-  const cards = state.records.map((record) => `<button class="record-card" data-action="edit-record" data-id="${esc(record.id)}" type="button"><span class="record-card-heading"><strong>${esc(record.household_code || 'Uncoded household')}</strong><span class="table-status ${record.status}">${record.status === 'confirmed' ? 'Confirmed' : 'Draft'}</span></span><span class="record-card-details"><span>${record.households_visited || 0} household${Number(record.households_visited) === 1 ? '' : 's'}</span><span>${record.people_present ?? '—'} people</span><span>${esc(displayLabel(record.water_source))}</span></span><span class="record-card-footer"><span>${dateLabel(record.updated_at)}</span><span aria-hidden="true">Open ›</span></span></button>`).join('');
-  return `${syncConflictMarkup()}<section class="page-intro"><div><p class="eyebrow accent">Your records</p><h2>Visit register</h2><p class="lede">Everything captured on this device, including drafts waiting for sync.</p></div><button class="button primary" data-action="new-visit" type="button">New visit</button></section>${state.records.length ? `<section class="records-list" aria-label="Saved visits">${cards}</section>` : '<section class="empty-card"><div class="empty-icon">+</div><h2>No visits yet</h2><p>Saved visits will appear here and can be exported as CSV.</p></section>'}`;
+  const drafts = state.records.filter((record) => record.status === 'draft');
+  const done = state.records.filter((record) => record.status === 'confirmed');
+  return `<div class="section-head"><h1>Records</h1><button class="button primary" data-action="new-visit" type="button">Start a visit</button></div>${syncConflictMarkup()}
+    ${drafts.length ? `<section><h2>Drafts</h2>${visitRows(drafts)}</section>` : ''}
+    <section><h2>Confirmed</h2>${done.length ? visitRows(done) : '<p class="muted">Confirmed visits will appear here.</p>'}</section>`;
 }
 
 function reportsView() {
-  const confirmed = state.records.filter((record) => record.status === 'confirmed');
-  const households = confirmed.reduce((sum, record) => sum + Number(record.households_visited || 0), 0);
-  const people = confirmed.reduce((sum, record) => sum + Number(record.people_present || 0), 0);
-  const followUps = confirmed.filter((record) => record.follow_up_required).length;
-  const water = confirmed.reduce((counts, record) => { const key = record.water_source || 'not recorded'; counts[key] = (counts[key] || 0) + 1; return counts; }, {});
-  return `<section class="page-intro"><div><p class="eyebrow accent">Reports</p><h2>Simple field snapshot</h2><p class="lede">Use these totals for a quick review, then export the underlying records.</p></div><button class="button primary" data-action="export-csv" type="button">Export CSV</button></section><section class="metrics metrics-three"><article class="metric-card"><span>Households visited</span><strong>${households}</strong><small>Confirmed records</small></article><article class="metric-card"><span>People reached</span><strong>${people}</strong><small>People present</small></article><article class="metric-card"><span>Follow-ups</span><strong>${followUps}</strong><small>Records needing action</small></article></section><section class="report-grid"><div class="card"><div class="card-heading"><div><p class="eyebrow">Water sources</p><h3>What communities reported</h3></div></div>${Object.keys(water).length ? `<div class="bar-list">${Object.entries(water).map(([name, count]) => `<div class="bar-row"><div><span>${esc(name)}</span><strong>${count}</strong></div><div class="bar-track"><span style="width:${Math.min(100, count / Math.max(...Object.values(water)) * 100)}%"></span></div></div>`).join('')}</div>` : '<p class="muted">Confirm a visit to see the snapshot.</p>'}</div><div class="card"><p class="eyebrow accent">Export-ready</p><h3>Share the evidence</h3><p class="muted">CSV export includes visit facts, the original note, status, and timestamps. It works offline with the records on this device.</p><button class="button secondary" data-action="export-csv" type="button">Download visit CSV</button></div></section>`;
+  const { visits, households, people, followUps, water, examples } = totals();
+  const most = Math.max(1, ...Object.values(water));
+  return `<h1>Reports</h1><p class="lede">Totals from confirmed visits on this device.${examples ? ' These are examples until you confirm your first visit.' : ''}</p>
+    <dl class="totals"><div><dt>Households visited</dt><dd>${households}</dd></div><div><dt>People present</dt><dd>${people}</dd></div><div><dt>Follow-ups needed</dt><dd>${followUps}</dd></div></dl>
+    <section><h2>Where water comes from</h2>${visits.length ? `<ul class="bars">${Object.entries(water).sort((a, b) => b[1] - a[1]).map(([key, count]) => `<li><span>${esc(displayValue('water_source', key))}</span><span class="bar"><span style="width:${count / most * 100}%"></span></span><strong>${count}</strong></li>`).join('')}</ul>` : '<p class="muted">Confirm a visit to see this.</p>'}</section>
+    <section><h2>Share the records</h2><p>Download confirmed visits as a spreadsheet file. Drafts are left out.</p><button class="button primary" data-action="export-csv" type="button" ${visits.length ? '' : 'disabled'}>Download CSV</button></section>`;
 }
 
-function privateSettingsView() {
-  return `<section class="page-intro"><div><p class="eyebrow accent">Settings</p><h2>Workspace settings</h2><p class="lede">Use the public demo with fictional records.</p></div></section><section class="settings-grid"><div class="card"><p class="eyebrow accent">Demo access</p><h3>Connect online services</h3><p class="muted">The demo access code enables synchronization and the AI assistant. It stays in this browser tab’s session.</p><label>Demo access code<input id="demo-code" type="password" value="${esc(token())}" placeholder="Enter the code provided for this demo" autocomplete="off"></label><div class="form-actions"><button class="button primary" data-action="save-token" type="button">Save demo code</button><button class="button secondary" data-action="clear-token" type="button">Clear</button></div></div><div class="card"><p class="eyebrow">Install</p><h3>Keep FieldHealth on your phone</h3><p class="muted">Install the PWA for a focused field workspace. Forms and records remain available when you are offline.</p><button id="install-app" class="button secondary" data-action="install-app" type="button" ${state.installPrompt ? '' : 'disabled'}>${state.installPrompt ? 'Install FieldHealth' : 'Install option appears in a supported browser'}</button></div><div class="card"><p class="eyebrow">Demo safety</p><h3>Fictional records only</h3><p class="muted">This public demo is for fictional records only. Do not enter names, phone numbers, or medical details.</p><div class="privacy-callout"><span>i</span><p>AI suggestions are not a diagnosis or a decision. A field worker reviews every suggestion before a visit is confirmed.</p></div></div><div class="card"><p class="eyebrow">Explore</p><h3>Reports and exports</h3><p class="muted">Review totals and download your visit register as a CSV file.</p><button class="button secondary" data-route="reports" type="button">Open reports</button></div></section>`;
+function settingsView() {
+  const access = state.publicDemo
+    ? '<section><h2>Your demo space</h2><p>This demo needs no code. Visits you sync are kept apart from other visitors’ visits.</p></section>'
+    : `<section><h2>Team access code</h2><p>Needed to sync and to use the AI. It is forgotten when you close this tab.</p><label class="field-label" for="demo-code">Access code</label><input id="demo-code" type="password" value="${esc(token())}" autocomplete="off"><div class="actions"><button class="button primary" data-action="save-token" type="button">Save code</button><button class="button" data-action="clear-token" type="button">Remove code</button></div></section>`;
+  return `<h1>Settings</h1>${access}
+    <section><h2>Made-up households only</h2><p>This is a prototype. Do not enter real names, phone numbers or health information.</p></section>
+    <section><h2>What the AI does</h2><p>It suggests answers from your note and shows the words it used. It does not diagnose or give health advice, and nothing is confirmed until you confirm it.</p></section>
+    <section><h2>Add to your phone</h2><p>Install FieldHealth to open it like any other app.</p><button class="button" data-action="install-app" type="button" ${state.installPrompt ? '' : 'disabled'}>${state.installPrompt ? 'Install FieldHealth' : 'Use your browser’s “Add to Home screen”'}</button></section>`;
+}
+
+/* ---------- Visit: note, check, confirm ---------- */
+
+const STEPS = [['note', 'Note'], ['check', 'Check'], ['confirm', 'Confirm']];
+
+function startVisit(record = null) {
+  stopReading();
+  const saved = Boolean(record);
+  state.current = normalizeRecord(record ? { ...record, evidence: { ...record.evidence } } : emptyRecord());
+  state.manualFields = new Set(saved ? fields.map(([key]) => key).filter((key) => !isBlank(record[key]) && !record.evidence?.[key]) : []);
+  state.answers = null;
+  state.aiError = '';
+  state.showMissing = false;
+  state.dirty = false;
+  state.step = !saved ? 'note' : record.status === 'confirmed' ? 'confirm' : fields.some(([key]) => !isBlank(record[key])) ? 'check' : 'note';
+  setRoute('visit');
+}
+
+function stepsMarkup() {
+  const at = STEPS.findIndex(([key]) => key === state.step);
+  return `<ol class="steps" aria-label="Visit steps">${STEPS.map(([key, label], index) => `<li ${index === at ? 'aria-current="step"' : ''} class="${index < at ? 'past' : ''}">${label}</li>`).join('')}</ol>`;
+}
+
+function flowHeader(title) {
+  return `<div class="flow-head"><button class="icon-button" data-action="step-back" type="button" aria-label="Go back">${icon('back')}</button>${stepsMarkup()}</div><h1 id="step-title" tabindex="-1">${title}</h1>`;
+}
+
+// The worker's own words, with each phrase that filled in an answer marked.
+function notePaper(record) {
+  const note = record.note || '';
+  const spans = Object.values(record.evidence || {}).concat(Object.values(state.answers || {}).filter((answer) => answer.status === 'check').map((answer) => answer.evidence))
+    .filter(Boolean).map((quote) => [note.indexOf(quote), quote.length]).filter(([at]) => at >= 0).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  let html = '';
+  let end = 0;
+  spans.forEach(([at, length]) => {
+    const from = Math.max(at, end);
+    if (at + length <= end) return;
+    html += `${esc(note.slice(end, from))}<mark>${esc(note.slice(from, at + length))}</mark>`;
+    end = at + length;
+  });
+  return `<div class="paper"><p>${note ? html + esc(note.slice(end)) : '<span class="muted">No note written.</span>'}</p></div>`;
+}
+
+function noteStep(record) {
+  const canRead = state.serverOnline && state.aiReady;
+  const why = navigator.onLine === false || !state.serverOnline ? 'The AI can’t be reached right now. Fill in the details yourself, or wait a minute and it may reconnect.'
+    : !state.aiReady ? 'The AI isn’t set up on this server. You can still fill in the details yourself.' : '';
+  return `${flowHeader('What did you see?')}
+    <label class="lede" for="note">Say who you visited, how many people were present, where they get water, and whether you should come back.</label>
+    <div class="paper writing"><textarea id="note" name="note" rows="7" maxlength="4000" placeholder="Visited HH-014. Five people were present. They use a borehole. Please come back next week.">${esc(record.note)}</textarea></div>
+    <button class="button voice ${state.listening ? 'listening' : ''}" data-action="voice" type="button" aria-pressed="${state.listening}">${icon('mic')}<span>${state.listening ? 'Stop listening' : 'Speak your note'}</span></button>
+    <p class="muted">Use made-up households only. No names or phone numbers.${state.aiCompany ? ` “Find the details” sends your note to ${esc(state.aiCompany)}, which may use it to improve its products.` : ''}</p>
+    ${state.aiError ? `<p class="message warn" role="alert">${esc(state.aiError)}</p>` : why ? `<p class="message">${why}</p>` : ''}
+    <p id="ai-wait" class="message" role="status" hidden>Still reading. This can take a few minutes on a small computer. Your note is saved, and you can fill in the details yourself instead.</p>
+    <div class="action-bar">${canRead ? `<button class="button primary" data-action="read-note" type="button" ${state.aiBusy ? 'disabled' : ''}>${state.aiBusy ? 'Reading your note…' : 'Find the details'}</button>` : ''}<button class="button ${canRead ? '' : 'primary'}" data-action="fill-myself" type="button">Fill in myself</button></div>`;
+}
+
+function sourceMarkup(key, record) {
+  const answer = state.answers?.[key];
+  const quote = record.evidence?.[key];
+  const problem = state.showMissing || key === 'household_code' && duplicateVisit(record) ? fieldIssueMap(record)[key] : '';
+  if (problem) return `<p class="source problem">${esc(problem)}</p>`;
+  if (!isBlank(record[key])) return quote ? `<p class="source found">From your note: <q>${esc(quote)}</q></p>` : '<p class="source">Entered by you</p>';
+  if (answer?.status === 'check') return `<div class="source ask"><p>Did you mean <strong>${esc(displayValue(key, answer.value))}</strong>? You wrote: <q>${esc(answer.evidence)}</q></p><button class="button small" data-action="accept" data-key="${key}" type="button">Use ${esc(displayValue(key, answer.value))}</button></div>`;
+  if (answer?.status === 'unsupported') return `<p class="source blank">Left blank. ${esc(answer.reason)}</p>`;
+  if (answer) return '<p class="source">Not in your note</p>';
+  return '';
+}
+
+function choices(key, options, record) {
+  return Object.entries(options).map(([value, label]) => `<label class="choice"><input type="radio" name="${key}" value="${value}" ${String(record[key] ?? '') === value ? 'checked' : ''} aria-describedby="source-${key}"><span>${label}</span></label>`).join('');
+}
+
+function checkStep(record) {
+  const wrap = (key, control, group = false) => {
+    const label = fieldLabels[key];
+    const inner = `${group ? `<legend class="field-label">${label}</legend>` : `<label class="field-label" for="field-${key}">${label}</label>`}${control}<div id="source-${key}">${sourceMarkup(key, record)}</div>`;
+    return group ? `<fieldset class="field" id="wrap-${key}">${inner}</fieldset>` : `<div class="field" id="wrap-${key}">${inner}</div>`;
+  };
+  const input = (key, attributes) => `<input id="field-${key}" name="${key}" value="${esc(numberValue(record[key]))}" aria-describedby="source-${key}" ${attributes}>`;
+  const found = Object.keys(record.evidence || {}).length;
+  return `${flowHeader('Check the details')}
+    <p class="lede">${state.answers ? `${plural(found, 'answer')} came from your note. Correct anything that’s wrong and fill in the rest.` : record.status === 'confirmed' ? 'Change what you need, then continue.' : 'Fill in what you know. You can finish later.'}</p>
+    <div class="check-layout"><section class="check-note"><div class="section-head"><h2>Your note</h2><button class="link" data-action="edit-note" type="button">Edit note</button></div>${notePaper(record)}</section>
+    <form id="visit-form" novalidate>
+      ${wrap('household_code', input('household_code', 'placeholder="HH-014" autocomplete="off" autocapitalize="characters"'))}
+      ${wrap('households_visited', input('households_visited', 'type="number" min="1" max="1000" inputmode="numeric"'))}
+      ${wrap('people_present', input('people_present', 'type="number" min="0" max="100" inputmode="numeric"'))}
+      ${wrap('water_source', `<div class="choices">${choices('water_source', WATER_LABELS, record)}</div>`, true)}
+      ${wrap('follow_up_required', `<div class="choices">${choices('follow_up_required', { true: 'Yes', false: 'No' }, record)}</div>`, true)}
+      ${record.follow_up_required === true ? wrap('follow_up_type', `<div class="choices">${choices('follow_up_type', FOLLOW_UP_LABELS, record)}</div>`, true) : ''}
+      <div class="field"><label class="field-label" for="field-visit_date">Date of visit</label><input id="field-visit_date" name="visit_date" type="date" max="${today()}" value="${esc(record.visit_date)}"></div>
+    </form></div>
+    <div class="action-bar"><button class="button primary" data-action="to-confirm" type="button">Continue</button>${record.status === 'draft' ? '<button class="button" data-action="finish-later" type="button">Finish later</button>' : ''}</div>`;
+}
+
+function confirmStep(record) {
+  const viewing = record.status === 'confirmed' && !state.dirty;
+  const rows = fields.filter(([key]) => key !== 'follow_up_type' || record.follow_up_required).map(([key]) => `<div><dt>${fieldLabels[key]}</dt><dd>${esc(displayValue(key, record[key]))}<span>${record.evidence?.[key] ? 'From your note' : record.example ? 'Example' : 'Entered by you'}</span></dd></div>`).join('');
+  return `${viewing ? `<div class="flow-head"><button class="icon-button" data-action="step-back" type="button" aria-label="Go back">${icon('back')}</button>${rowState(record)}</div><h1 id="step-title" tabindex="-1">${esc(record.household_code)}</h1>` : flowHeader('Is this right?')}
+    <dl class="receipt">${rows}<div><dt>Date of visit</dt><dd>${dayLabel(record.visit_date)}</dd></div></dl>
+    <h2>Your note</h2>${notePaper(record)}
+    ${viewing ? '<button class="link danger" data-action="delete-visit" type="button">Delete this visit</button>' : ''}
+    <div class="action-bar">${viewing ? '<button class="button" data-action="edit-details" type="button">Change details</button>' : `<button class="button primary" data-action="confirm-visit" type="button">${record.status === 'confirmed' ? 'Save changes' : 'Confirm visit'}</button><button class="button" data-action="edit-details" type="button">Change details</button>`}</div>`;
+}
+
+function doneStep(record) {
+  return `<section class="done"><h1 id="step-title" tabindex="-1">${esc(record.household_code)} is confirmed</h1><p>${state.serverOnline ? 'It’s saved on this device. Sync when you’re ready to send it.' : 'It’s saved on this device. Sync when you have internet.'}</p><div class="actions"><button class="button primary" data-action="new-visit" type="button">Start another visit</button><button class="button" data-route="dashboard" type="button">Back to Today</button></div></section>`;
+}
+
+function visitView() {
+  if (!state.current) state.current = emptyRecord();
+  return { note: noteStep, check: checkStep, confirm: confirmStep, done: doneStep }[state.step](state.current);
 }
 
 function render() {
-  const titles = { dashboard: 'Today', visit: 'New visit', records: 'Records', reports: 'Reports', settings: 'Settings' };
-  $('#page-title').textContent = titles[state.route] || 'Today';
-  document.querySelectorAll('.primary-nav, .mobile-nav').forEach((nav) => { nav.innerHTML = navMarkup(); });
-  $('#main').innerHTML = state.route === 'dashboard' ? dashboardView() : state.route === 'visit' ? visitView() : state.route === 'records' ? recordsView() : state.route === 'reports' ? reportsView() : settingsView();
-  $('#pending').textContent = pendingCount();
-  const connection = $('#connection');
-  if (connection) connection.outerHTML = connectionMarkup();
-  $('#sidebar-status').textContent = state.serverOnline ? 'Online services ready' : 'Local-first workspace';
-  bindViewEvents();
-  if (state.route === 'visit' && state.captureMode === 'speak' && state.aiHasAnalyzed) {
-    window.requestAnimationFrame(() => $('#visit-error-summary')?.focus({ preventScroll: false }));
-  }
+  const inFlow = state.route === 'visit' && state.step !== 'done';
+  document.body.classList.toggle('in-flow', inFlow);
+  $('.main-nav').innerHTML = navMarkup();
+  $('#main').innerHTML = { dashboard: dashboardView, visit: visitView, records: recordsView, reports: reportsView, settings: settingsView }[state.route]();
+  const pending = pendingCount();
+  $('#pending').textContent = pending || '';
+  $('#sync').hidden = !pending && !state.publicDemo && !token();
+  $('#connection').outerHTML = connectionMarkup();
 }
 
 function setRoute(route) {
+  if (route !== 'visit') stopReading();
   state.route = route;
   if (location.hash !== `#${route}`) history.replaceState(null, '', `#${route}`);
-  if (route !== 'visit') state.listening = false;
+  if (route !== 'visit') stopVoice();
   render();
-  window.requestAnimationFrame(() => $('#main')?.focus({ preventScroll: true }));
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo(0, 0);
+  $(route === 'visit' ? '#step-title' : '#main')?.focus({ preventScroll: true });
 }
 
-function updateCurrentFromForm(form) {
-  if (!state.current) state.current = emptyRecord();
-  const data = new FormData(form);
-  state.current = normalizeRecord({ ...state.current, household_code: data.get('household_code')?.trim() || '', households_visited: data.get('households_visited') === '' ? null : Number(data.get('households_visited')), people_present: data.get('people_present') === '' ? null : Number(data.get('people_present')), water_source: data.get('water_source') || '', follow_up_required: data.get('follow_up_required') === 'true', follow_up_type: data.get('follow_up_type')?.trim() || '', note: data.get('note') || '', updated_at: nowIso() });
+function goToStep(step) {
+  stopVoice();
+  state.step = step;
+  setRoute('visit');
 }
 
-async function saveCurrent(event) {
-  event.preventDefault();
-  updateCurrentFromForm(event.currentTarget);
-  const duplicate = duplicateVisit(state.current);
-  if (duplicate) {
-    setNotice(`Duplicate visit: ${duplicate.household_code} already has a record for ${duplicate.visit_date}.`, 'warning');
+// A draft is saved at every step, so closing the app never loses a note.
+async function keepDraft() {
+  const record = state.current;
+  if (!record || record.status !== 'draft') return;
+  if (!record.note.trim() && fields.every(([key]) => isBlank(record[key]))) return;
+  if (state.dirty) Object.assign(record, { synced: false, updated_at: nowIso() });
+  state.dirty = false;
+  await localPut(record);
+  state.records = await localGetAll();
+}
+
+// If the note changed, answers quoted from words that are gone go too.
+function dropStaleAnswers() {
+  const record = state.current;
+  Object.entries(record.evidence).forEach(([key, quote]) => {
+    if (record.note.includes(quote)) return;
+    delete record.evidence[key];
+    record[key] = emptyRecord()[key];
+  });
+}
+
+async function leaveVisit() {
+  const record = state.current;
+  if (record?.status === 'confirmed' && state.dirty && !window.confirm('Leave without saving your changes?')) return;
+  await keepDraft();
+  setRoute(record?.status === 'confirmed' ? 'records' : 'dashboard');
+}
+
+async function stepBack() {
+  if (state.step === 'check' && state.current.status === 'draft') { await keepDraft(); goToStep('note'); }
+  else if (state.step === 'confirm' && (state.current.status === 'draft' || state.dirty)) goToStep('check');
+  else await leaveVisit();
+}
+
+async function readNote() {
+  stopVoice();
+  const record = state.current;
+  record.note = record.note.trim();
+  if (!record.note) { state.aiError = 'Write or speak a note first.'; render(); $('#note').focus(); return; }
+  state.aiError = '';
+  state.aiBusy = true;
+  render();
+  const waiting = new AbortController();
+  state.reading = waiting;
+  const slow = window.setTimeout(() => { const wait = $('#ai-wait'); if (wait) wait.hidden = false; }, 6000);
+  await keepDraft();
+  try {
+    const result = await api('/api/extract', { method: 'POST', body: JSON.stringify({ note: record.note, synthetic_data_confirmed: true }), signal: waiting.signal });
+    if (state.current !== record || waiting.signal.aborted) return;
+    fillFromNote(result);
+    await keepDraft();
+    if (state.route === 'visit') goToStep('check');
+  } catch (error) {
+    if (waiting.signal.aborted) return;
+    state.aiError = `${error.status ? error.message : 'Could not reach the server.'} Your note is saved.`;
+  } finally {
+    window.clearTimeout(slow);
+    if (state.reading !== waiting) return;
+    state.reading = null;
+    state.aiBusy = false;
+    if (state.route === 'visit' && state.step === 'note') render();
+  }
+}
+
+// The worker never has to wait: moving on cancels the reading.
+function stopReading() {
+  state.reading?.abort();
+  state.reading = null;
+  state.aiBusy = false;
+}
+
+// Answers the worker typed always win. Everything else follows the latest reading.
+function fillFromNote(result) {
+  const record = state.current;
+  state.answers = result.fields;
+  fields.forEach(([key]) => {
+    if (state.manualFields.has(key)) return;
+    const answer = result.fields[key];
+    delete record.evidence[key];
+    record[key] = result.draft[key] ?? emptyRecord()[key];
+    if (!isBlank(result.draft[key])) record.evidence[key] = answer.evidence;
+  });
+  state.dirty = true;
+}
+
+function acceptSuggestion(key) {
+  const answer = state.answers?.[key];
+  if (!answer) return;
+  state.current[key] = answer.value;
+  state.current.evidence[key] = answer.evidence;
+  state.dirty = true;
+  render();
+  $(`#wrap-${key} input:checked, #field-${key}`)?.focus();
+}
+
+function answerChanged(input) {
+  const record = state.current;
+  const key = input.name;
+  const value = input.value.trim();
+  state.dirty = true;
+  if (key === 'visit_date') { record.visit_date = value || today(); refreshSource('household_code'); return; }
+  record[key] = input.type === 'number' ? (value === '' ? null : Number(value)) : key === 'follow_up_required' ? value === 'true' : key === 'household_code' ? value.toUpperCase() : value;
+  delete record.evidence[key];
+  if (isBlank(record[key])) state.manualFields.delete(key); else state.manualFields.add(key);
+  if (key === 'follow_up_required') {
+    if (!record.follow_up_required) { record.follow_up_type = ''; delete record.evidence.follow_up_type; }
     render();
+    $(`input[name="follow_up_required"][value="${value}"]`).focus();
+  } else {
+    refreshSource(key);
+    $('.check-note .paper').outerHTML = notePaper(record);
+  }
+}
+
+function refreshSource(key) { $(`#source-${key}`).innerHTML = sourceMarkup(key, state.current); }
+
+async function toConfirm() {
+  const issues = Object.keys(fieldIssueMap(state.current));
+  if (issues.length) {
+    state.showMissing = true;
+    render();
+    const first = $(`#wrap-${issues[0]}`);
+    first.scrollIntoView({ block: 'center' });
+    first.querySelector('input').focus({ preventScroll: true });
+    setNotice(`${plural(issues.length, 'answer')} still needed before you can confirm.`, 'warning');
     return;
   }
-  const issues = qualityIssues(state.current);
-  state.current.status = issues.length ? 'draft' : 'confirmed';
-  state.current.synced = false;
-  await localPut(state.current);
+  state.showMissing = false;
+  await keepDraft();
+  goToStep('confirm');
+}
+
+async function confirmVisit() {
+  const record = state.current;
+  if (qualityIssues(record).length) { goToStep('check'); await toConfirm(); return; }
+  const isNew = record.status !== 'confirmed';
+  Object.assign(record, { status: 'confirmed', synced: false, updated_at: nowIso() });
+  state.dirty = false;
+  await localPut(record);
   state.records = await localGetAll();
-  setNotice(issues.length ? 'Draft saved. Complete the missing fields, then confirm the visit.' : 'Visit confirmed on this device. Sync it when you are online.', issues.length ? 'warning' : 'success');
-  setRoute('records');
+  if (isNew) goToStep('done');
+  else { setNotice('Changes saved.', 'success'); setRoute('records'); }
 }
 
 async function deleteCurrent() {
   const record = state.current;
-  if (!record || !state.records.some((candidate) => candidate.id === record.id)) return;
-  if (!window.confirm(`Delete the visit for ${record.household_code || 'this household'}? This cannot be undone.`)) return;
-  try {
-    if (record.synced || Number(record.server_revision) > 0) {
-      await localPut({ ...record, deleted: true, synced: false, updated_at: nowIso() });
-    } else {
-      await localDelete(record.id);
-    }
-    state.records = await localGetAll();
-    state.current = null;
-    setNotice('Visit deleted.', 'success');
-    setRoute('records');
-  } catch (error) {
-    setNotice(error.message || 'The visit could not be deleted.', 'warning');
-  }
+  if (!window.confirm(`Delete the visit to ${record.household_code || 'this household'}? This cannot be undone.`)) return;
+  if (!record.example && (record.synced || Number(record.server_revision) > 0)) await localPut({ ...record, deleted: true, synced: false, updated_at: nowIso() });
+  else await localDelete(record.id);
+  state.records = await localGetAll();
+  state.current = null;
+  setNotice('Visit deleted.', 'success');
+  setRoute('records');
 }
 
-function applyExtraction(options = {}) {
-  const extraction = state.aiResult?.extraction || state.aiResult?.draft;
-  if (!extraction) return;
-  const current = { ...(state.current || emptyRecord()) };
-  fields.forEach(([key]) => {
-    const value = extraction[key];
-    if (value !== null && value !== undefined && value !== '' && !state.manualFields.has(key)) current[key] = value;
-  });
-  state.current = normalizeRecord({ ...current, note: state.aiResult.original_note || state.aiNote || current.note || '', status: 'draft' });
-  state.aiHasAnalyzed = true;
-  if (!options.keepResult) {
-    state.aiResult = null;
-    setRoute('visit');
-  }
+let recognition = null;
+function stopVoice() {
+  if (recognition) { recognition.onend = null; recognition.stop(); recognition = null; }
+  state.listening = false;
 }
 
-function startVoice(target) {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) { setNotice('Voice input is not available in this browser. Use the microphone on your phone keyboard instead.', 'info'); return; }
-  const recognition = new SpeechRecognition();
+function toggleVoice() {
+  if (state.listening) { stopVoice(); render(); return; }
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) { setNotice('This browser can’t listen. Use the microphone on your phone’s keyboard instead.', 'info'); return; }
+  const before = state.current.note.trim();
+  recognition = new Recognition();
   recognition.lang = 'en-NG';
   recognition.interimResults = true;
-  recognition.continuous = false;
+  recognition.continuous = true;
+  recognition.onresult = (event) => {
+    const heard = Array.from(event.results).map((result) => result[0].transcript.trim()).join(' ');
+    state.current.note = [before, heard].filter(Boolean).join(' ');
+    state.answers = null;
+    state.dirty = true;
+    const note = $('#note');
+    if (note) note.value = state.current.note;
+  };
+  recognition.onerror = () => setNotice('Listening stopped. You can keep typing.', 'info');
+  recognition.onend = () => { recognition = null; state.listening = false; if (state.step === 'note' && state.route === 'visit') render(); };
+  recognition.start();
   state.listening = true;
   render();
-  recognition.onresult = (event) => {
-    const transcript = Array.from(event.results).map((result) => result[0].transcript).join(' ');
-    if (target === 'assistant') { state.aiNote = transcript; } else { const textarea = document.querySelector('#visit-form textarea[name="note"]'); const existing = state.current?.note || textarea?.value || ''; const next = `${existing ? `${existing} ` : ''}${transcript}`; if (state.current) state.current.note = next; }
-    render();
-  };
-  recognition.onerror = () => { state.listening = false; setNotice('Voice input stopped. You can use the keyboard microphone or type the note.', 'info'); render(); };
-  recognition.onend = () => { state.listening = false; render(); };
-  recognition.start();
 }
 
-async function analyzeNote() {
-  const visitForm = $('#visit-form');
-  if (visitForm) updateCurrentFromForm(visitForm);
-  const note = $('#ai-note')?.value.trim() || visitForm?.querySelector('textarea[name="note"]')?.value.trim() || state.current?.note?.trim() || '';
-  state.aiNote = note;
-  if (state.current) state.current.note = note;
-  if (!note) { setNotice('Add or speak an observation first.', 'warning'); return; }
-  state.aiBusy = true;
-  render();
-  try {
-    const result = await api('/api/extract', { method: 'POST', body: JSON.stringify({ note, synthetic_data_confirmed: true }) });
-    state.aiResult = result;
-    if (visitForm && state.captureMode === 'speak') {
-      applyExtraction({ keepResult: true });
-      state.aiResult = { ...result, applied: true };
-      setNotice('AI filled the visit details. Review the fields marked Needs attention.', 'success');
-    } else {
-      setNotice('AI suggestions are ready for your review.', 'success');
-    }
-  }
-  catch (error) { setNotice(error.message, 'warning'); }
-  finally { state.aiBusy = false; render(); }
+function forServer(record) {
+  const followUpTypes = ['health_education', 'administrative', 'other'];
+  return {
+    ...record,
+    household_code: record.household_code || null,
+    water_source: record.water_source || null,
+    follow_up_type: record.follow_up_required ? (followUpTypes.includes(record.follow_up_type) || !record.follow_up_type ? record.follow_up_type || null : 'other') : null
+  };
 }
+
+// A problem with one record is reported by name; it must not hold up the rest.
+// Losing the connection or access affects every record, so that stops the sync.
+const stopsSync = (error) => !error.status || error.status === 401 || error.status >= 500;
 
 async function syncRecords() {
   if (!navigator.onLine) { setNotice('You are offline. Records are safe on this device and will sync later.', 'info'); return; }
+  const problems = [];
+  state.syncConflict = null;
   try {
-    const deleted = await localGetDeleted();
-    for (const record of deleted) {
+    for (const record of await localGetDeleted()) {
       try {
         await api(`/api/visits/${encodeURIComponent(record.id)}?server_revision=${encodeURIComponent(record.server_revision || 0)}`, { method: 'DELETE' });
+        await localDelete(record.id);
       } catch (error) {
-        if (!String(error.message || '').toLowerCase().includes('not found')) throw error;
+        if (stopsSync(error)) throw error;
+        if (error.status === 404) await localDelete(record.id);
+        else problems.push(`${record.household_code || 'A deleted visit'}: ${error.message}`);
       }
-      await localDelete(record.id);
     }
-    const pending = state.records.filter((record) => !record.synced);
-    for (const record of pending) { const allowedFollowUp = ['health_education', 'administrative', 'other']; const serverRecord = { ...record, follow_up_type: record.follow_up_required ? (allowedFollowUp.includes(record.follow_up_type) ? record.follow_up_type : 'other') : null }; const result = await api('/api/visits', { method: 'POST', body: JSON.stringify(serverRecord) }); await localPut({ ...(result.visit || serverRecord), synced: true }); }
+    for (const record of state.records.filter(waitingToSync)) {
+      try {
+        const result = await api('/api/visits', { method: 'POST', body: JSON.stringify(forServer(record)) });
+        await localPut({ ...result.visit, synced: true });
+      } catch (error) {
+        if (stopsSync(error)) throw error;
+        if (error.data?.server_record) state.syncConflict ||= { local: record, server: normalizeRecord(error.data.server_record) };
+        else problems.push(`${record.household_code || 'Visit without a code'}: ${error.message}`);
+      }
+    }
     const remote = await api('/api/visits');
-    for (const record of remote.visits || []) await localPut({ ...record, synced: true });
-    state.records = await localGetAll();
-    setNotice('Records synced successfully.', 'success');
+    // Never replace work on this device that has not reached the server yet.
+    const unsent = new Set([...await localGetAll(), ...await localGetDeleted()].filter(waitingToSync).map((record) => record.id));
+    for (const record of remote.visits || []) if (!unsent.has(record.id)) await localPut({ ...record, synced: true });
+    if (state.syncConflict) setNotice('A visit changed online. Choose which copy to keep in Records.', 'warning');
+    else if (problems.length) setNotice(`Some visits need attention. ${problems.join(' ')}`, 'warning');
+    else setNotice('All visits are synced.', 'success');
   } catch (error) {
-    if (error.status === 409 && error.data?.server_record) {
-      const server = normalizeRecord(error.data.server_record);
-      const local = state.records.find((record) => record.id === server.id) || null;
-      state.syncConflict = { local, server };
-      setNotice('A visit changed online. Choose which copy to keep in Records.', 'warning');
-    } else {
-      setNotice(error.message, 'warning');
-    }
+    setNotice(error.status ? error.message : 'Could not reach the server. Your records are safe on this device.', 'warning');
   }
+  state.records = await localGetAll();
   render();
 }
 
@@ -482,29 +722,32 @@ async function resolveSyncConflict(choice) {
   render();
 }
 
-function csvCell(value) { return `"${String(value ?? '').replace(/"/g, '""')}"`; }
+// A leading quote stops spreadsheets from running a note as a formula.
+function csvCell(value) { return `"${String(value ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`; }
 function exportCsv() {
   const headings = ['id', 'household_code', 'households_visited', 'people_present', 'water_source', 'follow_up_required', 'follow_up_type', 'note', 'status', 'created_at', 'updated_at'];
-  const body = state.records.map((record) => headings.map((heading) => csvCell(record[heading])).join(','));
+  const body = reportableVisits().map((record) => headings.map((heading) => csvCell(record[heading])).join(','));
   const blob = new Blob([[headings.join(','), ...body].join('\n')], { type: 'text/csv;charset=utf-8' });
   const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `fieldhealth-visits-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(link.href);
   setNotice('CSV export downloaded.', 'success');
 }
 
 async function seedDemo() {
+  // Earlier versions stored examples under IDs the server rejects.
+  for (const record of await localGetAll()) if (String(record.id).startsWith('demo-')) await localDelete(record.id);
   state.records = await localGetAll();
-  if (state.records.some((record) => !String(record.id || '').startsWith('demo-'))) return;
+  if (state.records.some((record) => !record.example)) return;
   const examples = [
-    { id: 'demo-001', household_code: 'HH-DEMO-001', households_visited: 1, people_present: 4, water_source: 'borehole', follow_up_required: false, follow_up_type: '', note: 'Fictional demo record: household uses a borehole and reported no urgent concern.', status: 'confirmed', synced: false },
-    { id: 'demo-002', household_code: 'HH-DEMO-002', households_visited: 1, people_present: 3, water_source: 'well', follow_up_required: true, follow_up_type: 'health_education', note: 'Fictional demo record: family requested a follow-up on safe water treatment.', status: 'confirmed', synced: false },
-    { id: 'demo-003', household_code: 'HH-DEMO-003', households_visited: 1, people_present: 6, water_source: 'tap', follow_up_required: false, follow_up_type: '', note: 'Fictional demo record: household reported reliable tap water and no follow-up need.', status: 'confirmed', synced: false },
-    { id: 'demo-004', household_code: 'HH-DEMO-004', households_visited: 1, people_present: 2, water_source: 'rainwater', follow_up_required: true, follow_up_type: 'administrative', note: 'Fictional demo record: household requested an administrative follow-up about water storage.', status: 'confirmed', synced: false },
-    { id: 'demo-005', household_code: 'HH-DEMO-005', households_visited: 1, people_present: 7, water_source: 'surface_water', follow_up_required: true, follow_up_type: 'other', note: 'Fictional demo record: household uses surface water and requested a general follow-up.', status: 'confirmed', synced: false }
+    { id: '00000000-0000-4000-8000-000000000001', household_code: 'HH-DEMO-001', households_visited: 1, people_present: 4, water_source: 'borehole', follow_up_required: false, follow_up_type: '', note: 'Fictional demo record: household uses a borehole and reported no urgent concern.', status: 'confirmed', synced: false },
+    { id: '00000000-0000-4000-8000-000000000002', household_code: 'HH-DEMO-002', households_visited: 1, people_present: 3, water_source: 'well', follow_up_required: true, follow_up_type: 'health_education', note: 'Fictional demo record: family requested a follow-up on safe water treatment.', status: 'confirmed', synced: false },
+    { id: '00000000-0000-4000-8000-000000000003', household_code: 'HH-DEMO-003', households_visited: 1, people_present: 6, water_source: 'tap', follow_up_required: false, follow_up_type: '', note: 'Fictional demo record: household reported reliable tap water and no follow-up need.', status: 'confirmed', synced: false },
+    { id: '00000000-0000-4000-8000-000000000004', household_code: 'HH-DEMO-004', households_visited: 1, people_present: 2, water_source: 'rainwater', follow_up_required: true, follow_up_type: 'administrative', note: 'Fictional demo record: household requested an administrative follow-up about water storage.', status: 'confirmed', synced: false },
+    { id: '00000000-0000-4000-8000-000000000005', household_code: 'HH-DEMO-005', households_visited: 1, people_present: 7, water_source: 'surface_water', follow_up_required: true, follow_up_type: 'other', note: 'Fictional demo record: household uses surface water and requested a general follow-up.', status: 'confirmed', synced: false }
   ];
   const existingIds = new Set(state.records.map((record) => record.id));
   for (const example of examples) {
     if (existingIds.has(example.id)) continue;
-    await localPut({ ...emptyRecord(), ...example, created_at: new Date(Date.now() - 86400000).toISOString(), updated_at: new Date(Date.now() - 3600000).toISOString() });
+    await localPut({ ...emptyRecord(), ...example, example: true, created_at: new Date(Date.now() - 86400000).toISOString(), updated_at: new Date(Date.now() - 3600000).toISOString() });
   }
   state.records = await localGetAll();
 }
@@ -517,221 +760,97 @@ async function installApp() {
   render();
 }
 
-function updateVisitActionState(form) {
-  updateCurrentFromForm(form);
-  const submit = form.querySelector('button[type="submit"]');
-  if (!submit) return;
-  const record = state.current || emptyRecord();
-  const issues = qualityIssues(record);
-  const confirmed = issues.length === 0;
-  submit.textContent = issues.length ? 'Save draft' : (record.status === 'confirmed' ? 'Save changes' : 'Confirm visit');
-  submit.classList.toggle('confirm-button', confirmed);
-  updateVisitFieldFeedback(form);
-}
+const actions = {
+  'new-visit': () => startVisit(),
+  'open-visit': (element) => startVisit(state.records.find((record) => record.id === element.dataset.id)),
+  'step-back': stepBack,
+  voice: toggleVoice,
+  'read-note': readNote,
+  'fill-myself': async () => { stopReading(); state.current.note = state.current.note.trim(); dropStaleAnswers(); await keepDraft(); goToStep('check'); },
+  'edit-note': async () => { await keepDraft(); goToStep('note'); },
+  accept: (element) => acceptSuggestion(element.dataset.key),
+  'to-confirm': toConfirm,
+  'finish-later': async () => { await keepDraft(); setNotice('Draft saved. Find it under “Finish these visits”.', 'success'); setRoute('dashboard'); },
+  'edit-details': () => goToStep('check'),
+  'confirm-visit': confirmVisit,
+  'delete-visit': deleteCurrent,
+  'export-csv': exportCsv,
+  'use-server-conflict': () => resolveSyncConflict('server'),
+  'keep-local-conflict': () => resolveSyncConflict('local'),
+  'install-app': installApp,
+  'save-token': async () => {
+    const value = $('#demo-code').value.trim();
+    if (value) sessionStorage.setItem(DEMO_CODE_KEY, value); else sessionStorage.removeItem(DEMO_CODE_KEY);
+    try { await api('/api/visits'); setNotice('Code accepted.', 'success'); } catch (error) { setNotice(error.message, 'warning'); }
+    render();
+  },
+  'clear-token': () => { sessionStorage.removeItem(DEMO_CODE_KEY); setNotice('Code removed.', 'info'); render(); }
+};
 
-function applyCaptureMode(form) {
-  const manual = state.captureMode === 'manual';
-  form.classList.toggle('manual-mode', manual);
-  const speakButton = form.querySelector('#mode-speak');
-  const manualButton = form.querySelector('#mode-manual');
-  speakButton?.classList.toggle('active', !manual);
-  manualButton?.classList.toggle('active', manual);
-  speakButton?.setAttribute('aria-pressed', String(!manual));
-  manualButton?.setAttribute('aria-pressed', String(manual));
-  const help = form.querySelector('#capture-mode-help');
-  if (help) help.textContent = manual
-    ? 'Manual mode is selected. Complete the fields below, then confirm the visit.'
-    : 'Speak mode is selected. Use the microphone, edit the note, then review it with AI.';
-  arrangeVisitCapture(form);
-  updateVisitFieldFeedback(form);
-}
-
-function arrangeVisitCapture(form) {
-  const mode = form.querySelector('#capture-mode');
-  const noteHeading = form.querySelector('.note-heading');
-  const noteHelp = form.querySelector('.note-heading + .field-help');
-  const textarea = form.querySelector('textarea[name="note"]');
-  const panel = form.querySelector('#visit-ai-panel');
-  const divider = form.querySelector('.form-divider');
-  if (!mode || !noteHeading || !noteHelp || !textarea || !divider) return;
-  let capture = form.querySelector('#speak-capture-area');
-  if (state.captureMode === 'speak') {
-    if (!capture) {
-      capture = document.createElement('section');
-      capture.id = 'speak-capture-area';
-      capture.className = 'speak-capture-area';
-      mode.after(capture);
+// One set of listeners for the whole page, so redrawing a screen never loses them.
+function bindEvents() {
+  document.addEventListener('click', async (event) => {
+    const element = event.target.closest('[data-action], [data-route], #sync');
+    if (!element || element.disabled) return;
+    if (element.id === 'sync') { await syncRecords(); return; }
+    if (element.dataset.route) {
+      event.preventDefault();
+      if (state.route === 'visit' && state.step !== 'done') await keepDraft();
+      setRoute(element.dataset.route);
+      return;
     }
-    [noteHeading, noteHelp, textarea, panel].filter(Boolean).forEach((node) => capture.append(node));
-  } else {
-    if (capture) capture.remove();
-    divider.after(noteHeading, noteHelp, textarea, panel);
-  }
-}
-
-function updateVisitFieldFeedback(form) {
-  const showIssues = (state.captureMode === 'speak' && state.aiHasAnalyzed) || Boolean(duplicateVisit(state.current || emptyRecord()));
-  const issues = showIssues ? fieldIssueMap(state.current || emptyRecord()) : {};
-  form.querySelectorAll('[name]').forEach((field) => {
-    if (!field.id) field.id = `visit-${field.name}`;
-    field.closest('label')?.setAttribute('for', field.id);
-    const label = field.closest('label');
-    if (!label) return;
-    const message = issues[field.name];
-    label.classList.toggle('field-missing', Boolean(message));
-    if (message) {
-      let error = label.querySelector('.field-error');
-      if (!error) {
-        error = document.createElement('span');
-        error.className = 'field-error';
-        label.append(error);
-      }
-      error.id = `field-error-${field.name}`;
-      error.innerHTML = `<span aria-hidden="true">!</span>${esc(message)}`;
-      field.setAttribute('aria-invalid', 'true');
-      field.setAttribute('aria-describedby', error.id);
-    } else {
-      label.querySelector('.field-error')?.remove();
-      field.removeAttribute('aria-invalid');
-      field.removeAttribute('aria-describedby');
-    }
+    try { await actions[element.dataset.action](element); }
+    catch (error) { setNotice('That could not be saved on this device. Check its storage and try again.', 'warning'); console.error(error); }
   });
-  let summary = form.querySelector('#visit-error-summary');
-  const messages = Object.values(issues);
-  if (messages.length) {
-    if (!summary) {
-      summary = document.createElement('div');
-      summary.id = 'visit-error-summary';
-      summary.className = 'visit-error-summary';
-      summary.setAttribute('role', 'alert');
-      summary.setAttribute('aria-live', 'polite');
-      summary.tabIndex = -1;
-      form.querySelector('#capture-mode')?.after(summary);
-    }
-    const firstField = Object.keys(issues)[0];
-    summary.innerHTML = `<strong>Needs attention</strong><span>${messages.length} field${messages.length === 1 ? '' : 's'} still need your input before confirmation. <a href="#visit-${esc(firstField)}">Review the first one</a></span>`;
-  } else {
-    summary?.remove();
-  }
-}
-
-function enhanceVisitAssistant(form) {
-  const textarea = form.querySelector('textarea[name="note"]');
-  if (!textarea || $('#visit-ai-panel')) return;
-  form.querySelectorAll('.form-card-heading .eyebrow').forEach((element) => {
-    if (/^Step\s+\d+$/i.test(element.textContent.trim())) element.remove();
+  document.addEventListener('input', (event) => {
+    if (event.target.id === 'note') { state.current.note = event.target.value; state.answers = null; state.dirty = true; }
+    else if (event.target.closest('#visit-form')) answerChanged(event.target);
   });
-  const headings = form.querySelectorAll('.form-card-heading h3');
-  if (headings[0]) headings[0].textContent = 'Visit details';
-  if (headings[1]) headings[1].textContent = 'Observation note';
-  const formVoice = form.querySelector('#form-voice');
-  if (formVoice) formVoice.innerHTML = `${micIcon()}<span>${state.listening ? 'Listening…' : 'Speak note'}</span>`;
-  const requiredNote = form.querySelector('.required-note');
-  if (requiredNote) requiredNote.textContent = 'Complete what you know';
-  const water = form.querySelector('select[name="water_source"]');
-  if (water && !water.querySelector('option[value="not_recorded"]')) {
-    const option = document.createElement('option');
-    option.value = 'not_recorded';
-    option.textContent = 'Not recorded';
-    water.append(option);
-  }
-  if (water && state.current?.water_source) water.value = state.current.water_source;
-  const followUp = form.querySelector('[name="follow_up_type"]');
-  if (followUp && followUp.tagName === 'INPUT') {
-    const select = document.createElement('select');
-    select.name = 'follow_up_type';
-    select.innerHTML = '<option value="">Choose one</option><option value="health_education">Health education</option><option value="administrative">Administrative</option><option value="other">Other</option>';
-    select.value = ['health_education', 'administrative', 'other'].includes(state.current?.follow_up_type) ? state.current.follow_up_type : '';
-    followUp.replaceWith(select);
-  }
-  form.querySelector('.assistant-tip')?.remove();
-  if (state.records.some((record) => record.id === state.current?.id) && !form.querySelector('#delete-visit')) {
-    const actions = form.querySelector('.form-actions');
-    const submit = actions?.querySelector('button[type="submit"]');
-    const deleteButton = document.createElement('button');
-    deleteButton.id = 'delete-visit';
-    deleteButton.className = 'button danger';
-    deleteButton.dataset.action = 'delete-visit';
-    deleteButton.type = 'button';
-    deleteButton.textContent = 'Delete visit';
-    if (actions && submit) actions.insertBefore(deleteButton, submit);
-  }
-  form.insertAdjacentHTML('afterbegin', `<section id="capture-mode" class="capture-mode" aria-labelledby="capture-mode-title"><div><p class="eyebrow accent">Choose how to capture</p><h3 id="capture-mode-title">Speak or fill the form</h3><p class="capture-mode-copy">Use your voice to fill the note and let AI suggest fields, or enter the form yourself.</p></div><div class="capture-mode-actions"><button id="mode-speak" class="capture-mode-button" type="button">Speak to fill form</button><button id="mode-manual" class="capture-mode-button secondary-mode" type="button">Fill manually</button></div><p id="capture-mode-help" class="hint"></p></section>`);
-  $('#mode-speak')?.addEventListener('click', () => { state.captureMode = 'speak'; applyCaptureMode(form); });
-  $('#mode-manual')?.addEventListener('click', () => { state.captureMode = 'manual'; applyCaptureMode(form); });
-  applyCaptureMode(form);
-  textarea.insertAdjacentHTML('afterend', `<section id="visit-ai-panel" class="visit-ai-panel" aria-labelledby="visit-ai-title"><div class="visit-ai-heading"><div class="ai-badge">AI</div><div><p class="eyebrow accent">FieldHealth AI</p><h3 id="visit-ai-title">Fill the visit details with AI</h3><p>Speak or type above, edit the words while they are still fresh, then let AI fill the existing fields below.</p></div></div><div class="visit-ai-actions"><span class="hint">Your note stays editable. AI will not replace fields you have already entered.</span><button id="visit-ai-analyze" class="button primary" type="button" ${state.aiBusy ? 'disabled' : ''}>${state.aiBusy ? 'Analyzing…' : 'Analyze & fill visit details'}</button></div>${state.aiResult ? aiResultMarkup(state.aiResult) : state.aiHasAnalyzed ? '<div class="visit-ai-empty"><strong>Fields filled below.</strong> Review anything marked Needs attention.</div>' : '<div class="visit-ai-empty">No suggestions yet. Complete your note first, then analyze it.</div>'}</section>`);
-  $('#visit-ai-analyze')?.addEventListener('click', analyzeNote);
-  $('#visit-ai-panel [data-action="use-extraction"]')?.addEventListener('click', applyExtraction);
-  $('#visit-ai-panel [data-action="clear-ai"]')?.addEventListener('click', () => { state.aiResult = null; render(); });
-  arrangeVisitCapture(form);
-  updateVisitActionState(form);
+  document.addEventListener('submit', (event) => { event.preventDefault(); toConfirm(); });
+  // Phones can close a background tab at any time.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state.route === 'visit') keepDraft(); });
 }
 
-function settingsView() {
-  if (!state.publicDemo) return privateSettingsView();
-  return `<section class="page-intro"><div><p class="eyebrow accent">Settings</p><h2>Workspace settings</h2><p class="lede">Everything is ready for the public hackathon demo.</p></div></section><section class="settings-grid"><div class="card public-demo-card"><p class="eyebrow accent">Public judge demo</p><h3>Ready to try</h3><p class="muted">Online services are open for this hackathon demo. No access code is needed.</p><div class="public-demo-status"><span class="status-mark online" aria-hidden="true"></span><strong>AI and sync are available</strong></div></div><div class="card"><p class="eyebrow accent">How it works</p><h3>Try the complete flow</h3><p class="muted">Create a household visit, speak or type your notes, review the AI proposal, confirm the details, and export the records as CSV.</p></div></section>`;
-}
-
-function bindViewEvents() {
-  document.querySelectorAll('[data-route]').forEach((element) => element.addEventListener('click', (event) => { event.preventDefault(); setRoute(element.dataset.route); }));
-  document.querySelectorAll('[data-action="new-visit"]').forEach((element) => element.addEventListener('click', () => { state.current = emptyRecord(); state.captureMode = 'speak'; state.manualFields = new Set(); state.aiHasAnalyzed = false; state.aiResult = null; setRoute('visit'); }));
-  document.querySelectorAll('[data-action="edit-record"]').forEach((element) => element.addEventListener('click', () => { const existing = state.records.find((record) => record.id === element.dataset.id); state.current = existing || emptyRecord(); state.captureMode = 'speak'; state.manualFields = existing ? new Set(fields.map(([key]) => key)) : new Set(); state.aiHasAnalyzed = false; state.aiResult = null; setRoute('visit'); }));
-  document.querySelectorAll('[data-action="cancel-visit"]').forEach((element) => element.addEventListener('click', () => setRoute('records')));
-  document.querySelectorAll('[data-action="export-csv"]').forEach((element) => element.addEventListener('click', exportCsv));
-  document.querySelectorAll('[data-action="use-extraction"]').forEach((element) => element.addEventListener('click', applyExtraction));
-  document.querySelectorAll('[data-action="clear-ai"]').forEach((element) => element.addEventListener('click', () => { state.aiResult = null; render(); }));
-  document.querySelectorAll('[data-action="use-server-conflict"]').forEach((element) => element.addEventListener('click', () => resolveSyncConflict('server')));
-  document.querySelectorAll('[data-action="keep-local-conflict"]').forEach((element) => element.addEventListener('click', () => resolveSyncConflict('local')));
-  document.querySelectorAll('[data-action="save-token"]').forEach((element) => element.addEventListener('click', async () => { const value = $('#demo-code')?.value.trim() || ''; if (value) sessionStorage.setItem(DEMO_CODE_KEY, value); else sessionStorage.removeItem(DEMO_CODE_KEY); state.serverOnline = false; try { await api('/api/health'); state.serverOnline = true; setNotice('Demo code saved for this session.', 'success'); } catch (error) { setNotice(error.message, 'warning'); } render(); }));
-  document.querySelectorAll('[data-action="clear-token"]').forEach((element) => element.addEventListener('click', () => { sessionStorage.removeItem(DEMO_CODE_KEY); state.serverOnline = false; setNotice('Demo access cleared.', 'info'); render(); }));
-  document.querySelectorAll('[data-action="install-app"]').forEach((element) => element.addEventListener('click', installApp));
-  const form = $('#visit-form'); if (form) {
-    enhanceVisitAssistant(form);
-    form.addEventListener('click', (event) => { if (event.target.closest('[data-action="delete-visit"]')) deleteCurrent(); });
-    form.addEventListener('submit', saveCurrent);
-    const refreshVisitState = (event) => { if (event.target?.name) state.manualFields.add(event.target.name); updateCurrentFromForm(form); updateVisitActionState(form); };
-    form.addEventListener('input', refreshVisitState);
-    form.addEventListener('change', refreshVisitState);
-    form.addEventListener('blur', refreshVisitState, true);
-  }
-  document.querySelectorAll('label').forEach((label) => {
-    const field = label.querySelector('input, select, textarea');
-    if (field) {
-      if (!field.id) field.id = field.name ? `field-${field.name}` : `field-${Math.random().toString(16).slice(2)}`;
-      label.setAttribute('for', field.id);
-    }
-  });
-  const note = $('#ai-note'); if (note) note.addEventListener('input', () => { state.aiNote = note.value; });
-  $('#analyze')?.addEventListener('click', analyzeNote); $('#ai-voice')?.addEventListener('click', () => startVoice('assistant')); $('#form-voice')?.addEventListener('click', () => startVoice('form')); $('#sync')?.addEventListener('click', syncRecords);
-}
-
+let retry = 0;
 async function refreshHealth() {
+  const before = [state.serverOnline, state.publicDemo, state.aiReady].join();
   try {
     const health = await api('/api/health');
     state.serverOnline = true;
     state.publicDemo = health.public_demo === true;
+    state.aiReady = health.ai === true;
+    state.aiCompany = health.ai_company || '';
   } catch {
     state.serverOnline = false;
-    state.publicDemo = false;
+    // Free hosting sleeps when idle and takes about a minute to wake up.
+    window.clearTimeout(retry);
+    if (navigator.onLine) retry = window.setTimeout(refreshHealth, 8000);
   }
+  // Redraw only when something changed, so typing is not interrupted.
+  if (before !== [state.serverOnline, state.publicDemo, state.aiReady].join()) refreshScreen();
+}
+
+function refreshScreen() {
+  const focused = document.activeElement?.id === 'note' ? $('#note').selectionStart : null;
   render();
+  if (focused !== null) { $('#note').focus(); $('#note').setSelectionRange(focused, focused); }
 }
 
 window.addEventListener('online', refreshHealth);
-window.addEventListener('offline', () => { state.serverOnline = false; render(); setNotice('Offline mode: new records will stay on this device.', 'info'); });
-window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); state.installPrompt = event; render(); });
+window.addEventListener('offline', () => { state.serverOnline = false; refreshScreen(); setNotice('You’re offline. Visits stay on this device.', 'info'); });
+window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); state.installPrompt = event; if (state.route === 'settings') render(); });
 window.addEventListener('hashchange', () => { const route = location.hash.slice(1); if (['dashboard', 'visit', 'records', 'reports', 'settings'].includes(route) && route !== state.route) setRoute(route); });
 
 (async function boot() {
   try {
     document.body.innerHTML = shellMarkup();
+    bindEvents();
     await seedDemo();
     render();
     await refreshHealth();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     if (location.hash) window.dispatchEvent(new Event('hashchange'));
   } catch (error) {
-    document.body.innerHTML = `<main class="boot-error"><h1>FieldHealth could not start</h1><p>Your saved information was not changed. Refresh the page or use a browser with offline storage enabled.</p><button class="button primary" type="button" onclick="location.reload()">Refresh FieldHealth</button></main>`;
+    document.body.innerHTML = '<main><h1>FieldHealth could not start</h1><p>Your saved visits were not changed. Reload the page, or use a browser that allows offline storage.</p><a class="button primary" href="/">Reload</a></main>';
   }
 })();
