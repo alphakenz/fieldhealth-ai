@@ -1,131 +1,108 @@
 # FieldHealth AI
 
-![FieldHealth AI banner](docs/image.png)
+![FieldHealth AI: less time typing, more time caring](docs/image.png)
 
-**Less time typing. More time caring.**
+Community health workers often write visit notes where the internet is unreliable, then type them up again as records. FieldHealth AI lets a worker speak or type a short note, turns it into a draft record, and shows **which of the worker's own words each answer came from**, so mistakes are easy to catch.
 
-FieldHealth AI is a mobile-friendly community outreach workspace. A worker can record a fictional household visit outside, save it without connectivity, review a structured AI draft when the model service is reachable, and confirm the visit for supervisor reporting.
+**[Try the live demo](https://fieldhealth-ai.onrender.com)**. Use made-up households only. If nobody has used it recently, it takes about a minute to wake up.
 
-The workflow includes offline drafts, required-field checks, a visit register, administrative follow-ups, a dashboard, and CSV export. The model organizes observations; the worker checks the result. This prototype handles administrative field reporting rather than diagnosis or treatment.
+> This is a prototype for administrative records. It uses fictional data, does not diagnose or give health advice, and is not ready for real patient information.
 
+![The four main screens: Today, Note, Check and Confirm](docs/screens.png)
 
-## Run locally
+## How it works
 
-Python 3.11 or newer is the only application runtime dependency.
+1. **Note.** The worker speaks or types what they saw. The note is saved on the device first, with or without internet.
+2. **Check.** The AI suggests answers and must quote the note for each one. The app checks every quote, highlights it, and leaves unsupported answers blank.
+3. **Confirm.** Nothing counts as a record until a person confirms it.
+
+Try this note:
+
+> Visited HH-053. Five people were at home. The borehole is broken, so they fetch water from a stream. Please come back next week.
+
+## Why not trust the AI?
+
+A confident wrong answer does more harm than a blank. Each answer falls into one of four groups:
+
+| Result | When | What happens |
+|---|---|---|
+| Found | The quote is in the note and the rules agree | Filled in, with the words shown |
+| Please check | The quote is real, but its meaning is unclear | The worker accepts it or not |
+| Left blank | The quote is invented, or the note says otherwise | Not filled in |
+| Not found | The note does not say | Left for the worker |
+
+The rules are in [`evidence.py`](evidence.py). They reduce wrong answers but cannot stop them all. [What has been tested](docs/testing.md) says what is known and what is not.
+
+## Under the hood
+
+| Part | What it does |
+|---|---|
+| `public/` | The web app, in plain JavaScript. Works offline using a service worker and IndexedDB |
+| `server.py` | The API, sync and AI services, using only Python's standard library and SQLite |
+| `evidence.py` | Checks each AI answer against the note |
+| `tests/` | Rule, server and real-browser tests |
+
+- **AI models:** Gemma 4, an open model, comes first. If it is busy, the app tries backup models from Google's free tier, which are not open. If none answers, simple word rules stand in and the screen says so. Gemma can also run on your own computer with Ollama.
+- **Sync:** each record has a revision number. Repeated requests are safe, and conflicting edits are shown side by side for the worker to choose.
+- **Public demo:** each browser gets its own workspace, identified by a random ID, and AI use is capped each day. This suits fictional data, not real records.
+
+## Run it yourself
+
+You need Python 3.11 or newer and nothing else.
 
 ```bash
+git clone https://github.com/alphakenz/fieldhealth-ai.git
 cd fieldhealth-ai
-export APP_TOKEN='choose-a-long-random-team-key'
-python server.py
+PUBLIC_DEMO=true python server.py
 ```
 
-Open http://localhost:8000. In private mode, use **Settings → Team access code** to enter the code configured for the server. For the hackathon's public demo, set `PUBLIC_DEMO=true`; everyone can use sync and inference without entering a code. The app starts with five fictional examples so judges can explore the dashboard immediately. The browser must open the app online once before offline reload works.
+In Windows PowerShell, use `$env:PUBLIC_DEMO="true"; python server.py`. Then open http://localhost:8000. Without an AI service, you can still fill in visits by hand.
 
-## Enable genuine AI extraction
+### Add an AI service
 
-The preferred path is genuine model extraction. The model must quote the words behind each answer, and the server checks every answer against the note (see below). If the AI is unavailable or its reply cannot be read, simple word rules are used instead, and the screen says so. If inference is unconfigured, the interface reports that and keeps manual capture available.
+| Service | Settings |
+|---|---|
+| Google AI Studio (free tier) | `AI_PROVIDER=gemini` and `GEMINI_API_KEY` from [AI Studio](https://aistudio.google.com/apikey) |
+| Ollama, on your own computer | `AI_PROVIDER=ollama` and `OLLAMA_MODEL=gemma3:4b`, or `gemma3:1b` with 8 GB of memory |
+| Backboard | `AI_PROVIDER=backboard`, `BACKBOARD_API_KEY`, `BACKBOARD_PROVIDER` and `BACKBOARD_MODEL` |
 
-### Gemma 4 through Google AI Studio (free tier)
+On its free tier, Google may use what is sent to improve its products. Never commit a key.
 
-```bash
-export AI_PROVIDER=gemini
-export GEMINI_API_KEY='your-key'
-export GEMINI_MODEL=gemma-4-26b-a4b-it   # the default
-# Tried in order when the first is busy. The Gemini ones are not open models.
-export GEMINI_BACKUP_MODELS=gemma-4-31b-it,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash
-python server.py
-```
+<details>
+<summary>All settings</summary>
 
-On the free tier Google may use what is sent to improve its products, so this is for made-up notes only.
+| Setting | Default | Purpose |
+|---|---|---|
+| `PUBLIC_DEMO` | off | Open to anyone, with a separate workspace per browser |
+| `APP_TOKEN` | none | The shared access code for a private team |
+| `DB_PATH` | `data/fieldhealth.db` | Where synced records are kept |
+| `GEMINI_MODEL` | `gemma-4-26b-a4b-it` | First model to try |
+| `GEMINI_BACKUP_MODELS` | see `server.py` | Models to try next, separated by commas |
+| `GEMINI_TIMEOUT`, `OLLAMA_TIMEOUT` | 25, 300 | Seconds to wait for an answer |
+| `AI_DAILY_LIMIT`, `AI_VISITOR_DAILY_LIMIT` | 200, 20 | Daily AI requests in the public demo |
 
-### Local open-weight Gemma through Ollama
+</details>
 
-Install Ollama, review Gemma's model terms, and download the model:
+### Put it online
 
-```bash
-ollama pull gemma3:1b
-export AI_PROVIDER=ollama
-export OLLAMA_MODEL=gemma3:1b
-export APP_TOKEN='choose-a-long-random-team-key'
-python server.py
-```
-
-Without a graphics card, the first answer can take several minutes while the model loads. The server loads it at startup and says when it is ready. On a computer with 8 GB of memory, use `gemma3:1b`. `OLLAMA_TIMEOUT` sets how long to wait, in seconds (default 300).
-
-Ollama must be reachable from the **server**, not merely from the phone. This enables local inference when the phone can reach that computer; it does not provide on-phone offline inference. Model download requires internet access. Record the exact model tag and digest from `ollama list` for submission evidence.
-
-### Backboard using your credit
-
-```bash
-export AI_PROVIDER=backboard
-export BACKBOARD_API_KEY='your-key'
-export BACKBOARD_PROVIDER='provider-from-your-model-catalog'
-export BACKBOARD_MODEL='exact-verified-open-weight-model-id'
-export APP_TOKEN='choose-a-long-random-team-key'
-python server.py
-```
-
-Select an available open-weight model in your Backboard account and verify its license and eligibility. The app deliberately requires an explicit model and provider rather than using Backboard's default model. It sends JSON requests to `/api/threads/messages` with memory and web search off, and validates returned fields independently. Backboard may retain request histories; memory off is not a deletion or no-retention guarantee.
-
-Example synthetic note:
-
-> Visited HH-014. Five people were present. Main water source was not recorded. The household requested a follow-up health education visit.
-
-Expected administrative facts: HH-014, five present, unknown water source, follow-up requested, health education. Review every output. Fill in the water source manually only after obtaining that information. Confirmation requires complete fields.
-
-## Implemented workflow
-
-- IndexedDB stores drafts, confirmed visits, AI assessments, and pending sync records.
-- Service worker caches the interface for offline reload after first use.
-- A visit has three steps: **Note** (speak or type), **Check** (correct the answers and fill the gaps) and **Confirm**. A draft is saved at each step.
-- The words behind each answer are highlighted in the worker's note.
-- Household count and people-present count are separate fields, so “five households” is never confused with “five people.”
-- Every AI answer is checked against the note: **found** (filled in), **please check** (the worker decides), **left blank** (the note does not support it) or **not found**. The rules are in `evidence.py`.
-- AI requests in the public demo are capped per day (`AI_DAILY_LIMIT`, `AI_VISITOR_DAILY_LIMIT`).
-- AI proposals remain editable and separate from the original observation.
-- Confirmed records contribute to reporting; drafts are excluded from report exports.
-- UUIDs and revision checks provide idempotent retries and explicit conflict resolution. Duplicate household/date visits are blocked, and saved visits can be deleted.
-- Supervisor dashboard shows real local counts and follow-up status.
-- CSV export contains confirmed visits only and neutralises spreadsheet formulas.
-- Built-in examples stay on the device: they never sync, and leave the totals once you add a visit.
-- A problem with one visit is reported by name and does not stop the others from syncing.
-- In the public demo, each browser gets its own private workspace, so visitors cannot see or delete each other's records.
-- In private mode, shared team-key protection covers API records and inference. Key is kept in tab session storage; provider keys remain server-side.
-
-## Put the demo online for free
-
-1. Create an API key at [Google AI Studio](https://aistudio.google.com/apikey). Keep it out of the code and out of GitHub.
-2. In Render, choose **New → Blueprint** and select this repository. `render.yaml` sets everything up on the free plan.
-3. Paste the key into `GEMINI_API_KEY` when Render asks for it.
-
-Free services sleep after 15 minutes without visitors, so the first visit then takes about a minute. The server's copy of the records is lost when it sleeps, but each visitor's own device keeps theirs. Use a paid plan with a disk for lasting storage.
+In Render, choose **New → Blueprint**, select your copy of this repository, and add `GEMINI_API_KEY` when asked. The free plan sleeps when idle and then loses the server's copy of records; each visitor's device keeps its own. Lasting storage needs a paid plan with a disk.
 
 ## Tests
 
 ```bash
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests
 ```
 
-The browser tests run the worker's flow in a real browser and are skipped unless Playwright is installed (`pip install playwright && playwright install chromium`).
+The browser tests are skipped unless Playwright is installed: `pip install playwright && playwright install chromium`.
 
-Tests cover workspace separation, idempotent sync, conflict detection, confirmation requirements, duplicate protection, deletion, strict extraction validation, and adapter payloads. Model adapter tests use mocked provider responses and do **not** prove model accuracy or live API connectivity.
+## What's next
 
-## Architecture and boundaries
+- Score the AI on a set of made-up notes in English, Nigerian Pidgin and Hausa, and publish the mistakes
+- Try it with health workers, using fictional data
+- Before any real use: individual logins, encrypted storage, a privacy review, and links to health systems such as DHIS2
 
-This MVP uses a lightweight JavaScript interface and Python standard-library service instead of the previously proposed Next.js / FastAPI stack. SQLite on a persistent disk replaces PostgreSQL for this single-instance demo. It keeps setup small and the server and interface on one origin.
+## Credits
 
-In private mode the prototype has one shared team workspace, not individual worker accounts, roles, or organization isolation. A public demo workspace is protected only by a random ID held in the browser, which is suitable for fictional data, not real records. It is for fictional data only. Browser data is not encrypted by the application and may be cleared by device settings. Identifier checks block obvious Nigerian phone numbers and email addresses; they are not comprehensive de-identification. Do not put real household or patient data in the notes.
+Built by [Kenneth Apeh](https://github.com/alphakenz) with the help of AI coding tools. The first version was made for a hackathon in October 2026; the [original plan](docs/original-plan/README.md) is kept for reference.
 
-It does not diagnose, prescribe, integrate with DHIS2, provide on-device inference, implement background closed-app sync, or claim production clinical readiness. The evidence rules reduce wrong values but cannot catch every one: unusual wording can still mislead them, and their Hausa and Pidgin vocabulary is small and has not been reviewed by fluent speakers. The worker's review remains essential. AI accuracy, provider eligibility, live deployment, and multi-device field performance require real verification before submission.
-
-See the [documentation guide](docs/About.md), [submission write-up](docs/submission.md), and [verification record](docs/verification.md).
-
-## Primary references
-
-- Backboard message API: https://docs.backboard.io/concepts/messages
-- Ollama structured outputs: https://docs.ollama.com/capabilities/structured-outputs
-- Gemma model: https://ollama.com/library/gemma3
-- Render persistent disks: https://render.com/docs/disks
-- Render Blueprint: https://render.com/docs/blueprint-spec
-
-Code is MIT licensed. The Atkinson Hyperlegible Next font is under the SIL Open Font License (`public/fonts/LICENSE.txt`). Model weights and external services retain their own licenses and terms.
+Code is under the [MIT licence](LICENSE). The Atkinson Hyperlegible Next font is under the [SIL Open Font License](public/fonts/LICENSE.txt).
