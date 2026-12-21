@@ -1,0 +1,25 @@
+name: Accuracy test
+# Started by hand. Needs a repository secret called GEMINI_API_KEY.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      AI_PROVIDER: gemini
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check that the key is set
+        run: test -n "$GEMINI_API_KEY" || { echo "::error::Add GEMINI_API_KEY under Settings, Secrets and variables, Actions."; exit 1; }
+      - run: python accuracy/score.py
+      - run: cat accuracy/results-ai.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: accuracy-results
+          path: accuracy/*-ai.*

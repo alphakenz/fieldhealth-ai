@@ -13,9 +13,13 @@ Every push runs the full set.
 
 - 21 December 2026: the public demo read one made-up note with a live model (Gemini 3.5 Flash-Lite, because both Gemma 4 models were busy). The five details stated in the note were filled in correctly. The model also guessed a follow-up type that the note did not give; the app asked the worker instead of filling it in.
 
+## Scored on 72 made-up notes
+
+The [accuracy test](../accuracy/README.md) has been run on the backup word rules alone. They filled in 239 answers, 2 of them wrong, and found 76% of the facts stated in the notes. The notes and the rules came from the same author, so treat this as a best case.
+
 ## Not tested yet
 
-- **Accuracy across many notes.** One good result does not show how often the AI is right. A scored set of made-up notes is the next step.
+- **The AI's accuracy across many notes.** The same test is ready to run on it.
 - **Hausa and Nigerian Pidgin**, reviewed by fluent speakers.
 - **Use by health workers in the field**, and a range of real phones.
 

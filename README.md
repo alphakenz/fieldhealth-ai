@@ -41,6 +41,7 @@ The rules are in [`evidence.py`](evidence.py). They reduce wrong answers but can
 | `server.py` | The API, sync and AI services, using only Python's standard library and SQLite |
 | `evidence.py` | Checks each AI answer against the note |
 | `tests/` | Rule, server and real-browser tests |
+| `accuracy/` | Made-up notes with known answers, and a script that scores the app |
 
 - **AI models:** Gemma 4, an open model, comes first. If it is busy, the app tries backup models from Google's free tier, which are not open. If none answers, simple word rules stand in and the screen says so. Gemma can also run on your own computer with Ollama.
 - **Sync:** each record has a revision number. Repeated requests are safe, and conflicting edits are shown side by side for the worker to choose.
@@ -97,7 +98,7 @@ The browser tests are skipped unless Playwright is installed: `pip install playw
 
 ## What's next
 
-- Score the AI on a set of made-up notes in English, Nigerian Pidgin and Hausa, and publish the mistakes
+- Run the [accuracy test](accuracy/README.md) on the AI, using 72 made-up notes in English, Nigerian Pidgin and Hausa, and publish the mistakes
 - Try it with health workers, using fictional data
 - Before any real use: individual logins, encrypted storage, a privacy review, and links to health systems such as DHIS2
 
