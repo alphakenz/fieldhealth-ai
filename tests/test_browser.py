@@ -226,6 +226,25 @@ class BrowserTests(unittest.TestCase):
         self.assertIn('synced', self.sync().lower())
         self.assertEqual(self.page.evaluate("api('/api/visits')")['visits'][0]['people_present'], 7)
 
+    def test_a_draft_can_be_deleted_from_either_step_and_stays_deleted(self):
+        self.start('Visited HH-041.')
+        self.assertEqual(self.page.locator('[data-action="delete-visit"]').count(), 0)   # nothing saved yet
+        self.page.locator('[data-action="fill-myself"]').click()
+        self.page.locator('[data-action="delete-visit"]').wait_for()
+        self.finish_later()
+        self.sync()
+        self.assertEqual(len(self.page.evaluate("api('/api/visits')")['visits']), 1)
+        self.page.locator('.row', has_text='Visited HH-041.').click()
+        self.page.once('dialog', lambda dialog: dialog.dismiss())
+        self.page.locator('[data-action="delete-visit"]').click()
+        self.assertIn('Visited HH-041.', [r['note'] for r in self.records()])
+        self.page.once('dialog', lambda dialog: dialog.accept())
+        self.page.locator('[data-action="delete-visit"]').click()
+        self.page.locator('.start').wait_for()
+        self.assertIn('synced', self.sync().lower())
+        self.assertNotIn('Visited HH-041.', [r['note'] for r in self.records()])
+        self.assertEqual(self.page.evaluate("api('/api/visits')")['visits'], [])
+
     def test_deleted_visit_is_removed_online_too(self):
         self.fill('HH-001')
         self.confirm()

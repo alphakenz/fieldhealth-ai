@@ -365,6 +365,11 @@ function notePaper(record) {
   return `<div class="paper"><p>${note ? html + esc(note.slice(end)) : '<span class="muted">No note written.</span>'}</p></div>`;
 }
 
+// Only offered once there is something saved to delete.
+function deleteDraftMarkup(record) {
+  return record.status === 'draft' && state.records.some((saved) => saved.id === record.id) ? '<button class="link danger" data-action="delete-visit" type="button">Delete this draft</button>' : '';
+}
+
 function noteStep(record) {
   const canRead = state.serverOnline && state.aiReady;
   const why = navigator.onLine === false || !state.serverOnline ? 'The AI can’t be reached right now. Fill in the details yourself, or wait a minute and it may reconnect.'
@@ -375,6 +380,7 @@ function noteStep(record) {
     <button class="button voice ${state.listening ? 'listening' : ''}" data-action="voice" type="button" aria-pressed="${state.listening}">${icon('mic')}<span>${state.listening ? 'Stop listening' : 'Speak your note'}</span></button>
     <p class="muted">Use made-up households only. No names or phone numbers.${state.aiCompany ? ` “Find the details” sends your note to ${esc(state.aiCompany)}, which may use it to improve its products.` : ''}</p>
     ${state.aiError ? `<p class="message warn" role="alert">${esc(state.aiError)}</p>` : why ? `<p class="message">${why}</p>` : ''}
+    ${deleteDraftMarkup(record)}
     <p id="ai-wait" class="message" role="status" hidden>${state.aiCompany ? 'Still reading. The free AI is busy, so this can take up to a minute or two.' : 'Still reading. This can take a few minutes on a small computer.'} Your note is saved, and you can fill in the details yourself instead.</p>
     <div class="action-bar">${canRead ? `<button class="button primary" data-action="read-note" type="button" ${state.aiBusy ? 'disabled' : ''}>${state.aiBusy ? 'Reading your note…' : 'Find the details'}</button>` : ''}<button class="button ${canRead ? '' : 'primary'}" data-action="fill-myself" type="button">Fill in myself</button></div>`;
 }
@@ -416,6 +422,7 @@ function checkStep(record) {
       ${record.follow_up_required === true ? wrap('follow_up_type', `<div class="choices">${choices('follow_up_type', FOLLOW_UP_LABELS, record)}</div>`, true) : ''}
       <div class="field"><label class="field-label" for="field-visit_date">Date of visit</label><input id="field-visit_date" name="visit_date" type="date" max="${today()}" value="${esc(record.visit_date)}"></div>
     </form></div>
+    ${deleteDraftMarkup(record)}
     <div class="action-bar"><button class="button primary" data-action="to-confirm" type="button">Continue</button>${record.status === 'draft' ? '<button class="button" data-action="finish-later" type="button">Finish later</button>' : ''}</div>`;
 }
 
@@ -612,13 +619,15 @@ async function confirmVisit() {
 
 async function deleteCurrent() {
   const record = state.current;
-  if (!window.confirm(`Delete the visit to ${record.household_code || 'this household'}? This cannot be undone.`)) return;
+  const draft = record.status === 'draft';
+  if (!window.confirm(`Delete ${draft ? 'this draft' : `the visit to ${record.household_code || 'this household'}`}? This cannot be undone.`)) return;
+  stopReading();
   if (!record.example && (record.synced || Number(record.server_revision) > 0)) await localPut({ ...record, deleted: true, synced: false, updated_at: nowIso() });
   else await localDelete(record.id);
   state.records = await localGetAll();
   state.current = null;
-  setNotice('Visit deleted.', 'success');
-  setRoute('records');
+  setNotice(draft ? 'Draft deleted.' : 'Visit deleted.', 'success');
+  setRoute(draft ? 'dashboard' : 'records');
 }
 
 let recognition = null;
