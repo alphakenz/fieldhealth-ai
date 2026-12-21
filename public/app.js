@@ -374,7 +374,7 @@ function noteStep(record) {
     <button class="button voice ${state.listening ? 'listening' : ''}" data-action="voice" type="button" aria-pressed="${state.listening}">${icon('mic')}<span>${state.listening ? 'Stop listening' : 'Speak your note'}</span></button>
     <p class="muted">Use made-up households only. No names or phone numbers.${state.aiCompany ? ` “Find the details” sends your note to ${esc(state.aiCompany)}, which may use it to improve its products.` : ''}</p>
     ${state.aiError ? `<p class="message warn" role="alert">${esc(state.aiError)}</p>` : why ? `<p class="message">${why}</p>` : ''}
-    <p id="ai-wait" class="message" role="status" hidden>Still reading. This can take a few minutes on a small computer. Your note is saved, and you can fill in the details yourself instead.</p>
+    <p id="ai-wait" class="message" role="status" hidden>${state.aiCompany ? 'Still reading. The free AI is busy, so this can take up to a minute or two.' : 'Still reading. This can take a few minutes on a small computer.'} Your note is saved, and you can fill in the details yourself instead.</p>
     <div class="action-bar">${canRead ? `<button class="button primary" data-action="read-note" type="button" ${state.aiBusy ? 'disabled' : ''}>${state.aiBusy ? 'Reading your note…' : 'Find the details'}</button>` : ''}<button class="button ${canRead ? '' : 'primary'}" data-action="fill-myself" type="button">Fill in myself</button></div>`;
 }
 

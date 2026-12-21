@@ -205,19 +205,30 @@ class GeminiTests(unittest.TestCase):
         self.assertNotIn('test-key', url + json.dumps(payload))
         self.assertEqual(headers, {'x-goog-api-key': 'test-key'})
 
-    def test_retries_without_the_strict_format_or_after_an_overload(self):
+    def test_busy_slow_or_used_up_models_are_passed_over(self):
         good = self.reply({'text': json.dumps(self.ANSWER)})
-        for first in (self.failure(400, 'schema not supported'), self.failure(503, 'overloaded')):
-            result, call = self.extract(first, good)
-            self.assertEqual((result['draft']['household_code'], call.call_count), ('HH-014', 2))
+        result, call = self.extract(self.failure(503, 'high demand'), TimeoutError(), good)
+        self.assertEqual((result['draft']['household_code'], result['model']), ('HH-014', 'gemini-3.5-flash-lite'))
+        self.assertIn('gemma-4-31b-it', call.call_args_list[1].args[0])
 
-    def test_bad_key_and_used_up_limit_are_explained_and_not_retried(self):
+    def test_all_models_busy_is_explained(self):
         from urllib.error import HTTPError
-        for error, words in ((self.failure(400, 'API key not valid.'), 'not set up'), (self.failure(429, 'quota'), 'limit')):
-            with patch.dict(os.environ, self.ENV), patch('server.post_json', side_effect=error) as call:
-                with self.assertRaises(HTTPError) as caught: server.extract('Visited HH-014.')
-            self.assertEqual(call.call_count, 1)
-            self.assertIn(words, server.explain_ai_failure(caught.exception)[0])
+        with patch.dict(os.environ, self.ENV), patch('server.post_json', side_effect=[self.failure(503, 'x') for _ in range(3)]):
+            with self.assertRaises(HTTPError) as caught: server.extract('Visited HH-014.')
+        self.assertIn('busy', server.explain_ai_failure(caught.exception)[0])
+
+    def test_retries_without_the_strict_format(self):
+        good = self.reply({'text': json.dumps(self.ANSWER)})
+        result, call = self.extract(self.failure(400, 'schema not supported'), good)
+        self.assertEqual((result['model'], call.call_count), ('gemma-4-26b-a4b-it', 2))
+
+    def test_bad_key_is_explained_and_not_retried(self):
+        from urllib.error import HTTPError
+        with patch.dict(os.environ, self.ENV), patch('server.post_json', side_effect=self.failure(400, 'API key not valid.')) as call:
+            with self.assertRaises(HTTPError) as caught: server.extract('Visited HH-014.')
+        self.assertEqual(call.call_count, 1)
+        self.assertIn('not set up', server.explain_ai_failure(caught.exception)[0])
+        self.assertIn('limit', server.explain_ai_failure(self.failure(429, 'quota'))[0])
 
     def test_missing_key_means_the_ai_is_not_offered(self):
         with patch.dict(os.environ, {'AI_PROVIDER': 'gemini', 'GEMINI_API_KEY': ''}):

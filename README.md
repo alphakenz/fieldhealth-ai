@@ -31,6 +31,8 @@ The preferred path is genuine model extraction. The model must quote the words b
 export AI_PROVIDER=gemini
 export GEMINI_API_KEY='your-key'
 export GEMINI_MODEL=gemma-4-26b-a4b-it   # the default
+# Tried in order when the first is busy. The last one is not an open model.
+export GEMINI_BACKUP_MODELS=gemma-4-31b-it,gemini-3.5-flash-lite
 python server.py
 ```
 

@@ -204,26 +204,44 @@ def ask_ollama(note, max_tokens=500):
              'keep_alive':'30m','options':{'temperature':0,'num_ctx':4096,'num_predict':max_tokens}}
     return post_json(os.environ.get('OLLAMA_URL','http://127.0.0.1:11434')+'/api/chat',payload,timeout=int(os.environ.get('OLLAMA_TIMEOUT','300')))
 
-def ask_gemini(note):
-    """Google AI Studio (Gemini API). The default model, Gemma 4, is open and has a free tier."""
-    url=f'https://generativelanguage.googleapis.com/v1beta/models/{gemini_model()}:generateContent'
+def ask_gemini_model(model, note):
+    url=f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
     headers={'x-goog-api-key':os.environ.get('GEMINI_API_KEY','').strip()}
-    contents=[{'role':'user','parts':[{'text':note}]}]
-    strict={'temperature':0,'maxOutputTokens':2048,'responseMimeType':'application/json','responseJsonSchema':SCHEMA,'thinkingConfig':{'thinkingLevel':'minimal'}}
-    payload={'systemInstruction':{'parts':[{'text':PROMPT}]},'contents':contents,'generationConfig':strict}
-    try: result=post_json(url,payload,headers)
+    limit=int(os.environ.get('GEMINI_TIMEOUT','25'))
+    payload={'systemInstruction':{'parts':[{'text':PROMPT}]},'contents':[{'role':'user','parts':[{'text':note}]}],
+             'generationConfig':{'temperature':0,'maxOutputTokens':2048,'responseMimeType':'application/json','responseJsonSchema':SCHEMA,'thinkingConfig':{'thinkingLevel':'minimal'}}}
+    try: result=post_json(url,payload,headers,timeout=limit)
     except HTTPError as error:
-        if error.code==400 and 'api key' not in error_detail(error).lower():
-            # Not every model accepts a strict answer format. The reply is checked either way.
-            payload['generationConfig']={'temperature':0,'maxOutputTokens':2048}
-        elif error.code in (500,503): time.sleep(1.5)   # usually brief overload
-        else: raise
-        result=post_json(url,payload,headers)
+        if error.code!=400 or 'api key' in error_detail(error).lower(): raise
+        # Not every model accepts a strict answer format. The reply is checked either way.
+        payload['generationConfig']={'temperature':0,'maxOutputTokens':2048}
+        result=post_json(url,payload,headers,timeout=limit)
     candidates=result.get('candidates') or [{}]
     parts=(candidates[0].get('content') or {}).get('parts') or []
     return ''.join(part.get('text','') for part in parts if not part.get('thought'))
 
-def gemini_model(): return os.environ.get('GEMINI_MODEL','gemma-4-26b-a4b-it')
+def ask_gemini(note):
+    """Google AI Studio (Gemini API). Returns (model used, reply).
+
+    Free models are often busy, so each one in the list is tried in turn.
+    """
+    models=gemini_models()
+    for model in models:
+        started=time.monotonic()
+        try:
+            content=ask_gemini_model(model,note)
+            print(f'{model} answered in {time.monotonic()-started:.1f} seconds.',flush=True)
+            return model,content
+        except OSError as error:
+            # A bad key fails everywhere. Busy, slow, missing or used-up models are worth passing over.
+            passable=not isinstance(error,HTTPError) or error.code in (404,429) or error.code>=500
+            if model==models[-1] or not passable: raise
+            print(f'{model} did not answer ({explain_ai_failure(error)[1]}) Trying the next model.',flush=True)
+
+def gemini_models():
+    first=os.environ.get('GEMINI_MODEL','gemma-4-26b-a4b-it')
+    backups=os.environ.get('GEMINI_BACKUP_MODELS','gemma-4-31b-it,gemini-3.5-flash-lite').split(',')
+    return list(dict.fromkeys(name.strip() for name in [first,*backups] if name.strip()))
 
 def ai_ready():
     provider=os.environ.get('AI_PROVIDER','none')
@@ -247,6 +265,7 @@ def explain_ai_failure(error):
         if error.code==429: return 'The free AI limit has been reached. Wait a minute and try again, or fill in the details yourself.', f'HTTP 429: {detail}'
         if error.code in (401,403) or 'api key' in detail.lower(): return 'The AI is not set up correctly on this server.', f'HTTP {error.code}: {detail}. Check the API key.'
         if error.code==404: return 'The AI model is not installed on this server.', f'HTTP 404: {detail}. With Ollama, run: ollama pull {ollama_model()}'
+        if error.code==503: return 'The free AI is very busy right now. Try again in a minute, or fill in the details yourself.', f'HTTP 503: {detail}'
         if 'memory' in detail.lower(): return 'The server does not have enough free memory for the AI.', detail+'. Close other programs or use a smaller model.'
         return 'The AI service reported a problem. Try again.', f'HTTP {error.code}: {detail}'
     reason=getattr(error,'reason',error)
@@ -294,8 +313,7 @@ def extract(note):
         content=result['message']['content']
     elif provider=='gemini':
         if not ai_ready(): raise RuntimeError('The AI is not set up on this server. You can still fill in the details yourself.')
-        model=gemini_model()
-        content=ask_gemini(note)
+        model,content=ask_gemini(note)
     elif provider=='backboard':
         key=os.environ.get('BACKBOARD_API_KEY'); model=os.environ.get('BACKBOARD_MODEL'); upstream=os.environ.get('BACKBOARD_PROVIDER')
         if not key or not model or not upstream: raise RuntimeError('Backboard API key, model and provider must be configured on the server')
