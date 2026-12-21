@@ -28,6 +28,7 @@ const state = {
   current: null,             // the visit being written or viewed
   manualFields: new Set(),   // answers the worker typed; the AI never changes these
   answers: null,             // the latest AI answers and their evidence
+  withoutAi: false,          // true when word rules had to stand in for the AI
   showMissing: false,
   dirty: false,
   aiReady: false,
@@ -403,6 +404,7 @@ function checkStep(record) {
   const input = (key, attributes) => `<input id="field-${key}" name="${key}" value="${esc(numberValue(record[key]))}" aria-describedby="source-${key}" ${attributes}>`;
   const found = Object.keys(record.evidence || {}).length;
   return `${flowHeader('Check the details')}
+    ${state.answers && state.withoutAi ? '<div class="message warn"><p><strong>The AI didn’t read this note.</strong> It was unavailable, so the app matched common words instead and may have missed more.</p><button class="link" data-action="retry-ai" type="button">Try the AI again</button></div>' : ''}
     <p class="lede">${state.answers ? `${plural(found, 'answer')} came from your note. Correct anything that’s wrong and fill in the rest.` : record.status === 'confirmed' ? 'Change what you need, then continue.' : 'Fill in what you know. You can finish later.'}</p>
     <div class="check-layout"><section class="check-note"><div class="section-head"><h2>Your note</h2><button class="link" data-action="edit-note" type="button">Edit note</button></div>${notePaper(record)}</section>
     <form id="visit-form" novalidate>
@@ -538,6 +540,7 @@ function stopReading() {
 function fillFromNote(result) {
   const record = state.current;
   state.answers = result.fields;
+  state.withoutAi = result.extraction_mode !== 'model_json';
   fields.forEach(([key]) => {
     if (state.manualFields.has(key)) return;
     const answer = result.fields[key];
@@ -769,6 +772,7 @@ const actions = {
   'fill-myself': async () => { stopReading(); state.current.note = state.current.note.trim(); dropStaleAnswers(); await keepDraft(); goToStep('check'); },
   'edit-note': async () => { await keepDraft(); goToStep('note'); },
   accept: (element) => acceptSuggestion(element.dataset.key),
+  'retry-ai': () => { goToStep('note'); return readNote(); },
   'to-confirm': toConfirm,
   'finish-later': async () => { await keepDraft(); setNotice('Draft saved. Find it under “Finish these visits”.', 'success'); setRoute('dashboard'); },
   'edit-details': () => goToStep('check'),

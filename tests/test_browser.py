@@ -280,6 +280,20 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.answers()['household_code'], 'HH-031')
         self.assertIsNone(self.answers().get('follow_up_required'))
 
+    def test_the_worker_is_told_when_the_ai_did_not_read_the_note(self):
+        self.start('Visited HH-033. Five people were present.')
+        with patch.dict(os.environ, {'AI_PROVIDER': 'ollama'}), patch('server.post_json', side_effect=TimeoutError()):
+            self.page.evaluate('refreshHealth()')
+            self.page.locator('[data-action="read-note"]').click()
+            self.page.locator('#visit-form').wait_for()
+        self.assertIn('didn’t read this note', self.page.locator('.message.warn').inner_text())
+        self.assertEqual(self.answers()['people_present'], '5')
+        with patch.dict(os.environ, {'AI_PROVIDER': 'ollama'}), patch('server.post_json', return_value={'message': {'content': json.dumps({'people_present': {'value': 5, 'evidence': 'Five people were present'}})}}):
+            self.page.locator('[data-action="retry-ai"]').click()
+            self.page.locator('.message.warn').wait_for(state='detached')
+            self.page.locator('#visit-form').wait_for()
+        self.assertEqual(self.page.locator('.message.warn').count(), 0)
+
     def test_reading_again_clears_old_ai_answers_but_keeps_the_workers_own(self):
         self.start(self.NOTE)
         self.read_note()

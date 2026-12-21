@@ -225,8 +225,12 @@ def ask_gemini(note):
 
     Free models are often busy, so each one in the list is tried in turn.
     """
+    # Overload often clears in seconds, so the list is tried twice within a minute.
     models=gemini_models()
-    for model in models:
+    attempts=[(model,False) for model in models]+[(models[0],True)]+[(model,False) for model in models[1:]]
+    deadline=time.monotonic()+60
+    for number,(model,pause) in enumerate(attempts):
+        if pause: time.sleep(4)
         started=time.monotonic()
         try:
             content=ask_gemini_model(model,note)
@@ -235,12 +239,12 @@ def ask_gemini(note):
         except OSError as error:
             # A bad key fails everywhere. Busy, slow, missing or used-up models are worth passing over.
             passable=not isinstance(error,HTTPError) or error.code in (404,429) or error.code>=500
-            if model==models[-1] or not passable: raise
-            print(f'{model} did not answer ({explain_ai_failure(error)[1]}) Trying the next model.',flush=True)
+            print(f'{model} did not answer. {explain_ai_failure(error)[1]}',flush=True)
+            if not passable or number==len(attempts)-1 or time.monotonic()>deadline: raise
 
 def gemini_models():
     first=os.environ.get('GEMINI_MODEL','gemma-4-26b-a4b-it')
-    backups=os.environ.get('GEMINI_BACKUP_MODELS','gemma-4-31b-it,gemini-3.5-flash-lite').split(',')
+    backups=os.environ.get('GEMINI_BACKUP_MODELS','gemma-4-31b-it,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash').split(',')
     return list(dict.fromkeys(name.strip() for name in [first,*backups] if name.strip()))
 
 def ai_ready():
@@ -303,6 +307,15 @@ def parse_model_json(content, provider):
         raise RuntimeError(f'{provider.title()} returned a non-JSON AI response. Choose a model with JSON-output support or check the provider/model settings.')
 
 def extract(note):
+    """Read a note with the AI, or with the word rules alone if the AI is unavailable."""
+    try: return extract_with_ai(note)
+    except OSError as error:
+        proposal=evidence.read_without_ai(note)
+        if proposal is None: raise
+        print('Word rules used instead of the AI. '+explain_ai_failure(error)[1],flush=True)
+        return extraction(note,proposal,'none','word-rules','ai_unavailable_fallback')
+
+def extract_with_ai(note):
     text(note,'note',4000,True)
     # Prototype input boundary: obvious identifiers are blocked, not silently redacted.
     if re.search(r'[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|(?:\+?234|0)[789]\d{9}',note): raise ValueError('Remove telephone numbers and email addresses before AI processing')
@@ -331,10 +344,13 @@ def extract(note):
         proposal = evidence.read_without_ai(note)
         if proposal is None: raise
         fallback_used = True
+    return extraction(note,proposal,model,provider,'explicit_facts_fallback' if fallback_used else 'model_json')
+
+def extraction(note,proposal,model,provider,mode):
     checked=evidence.review(note,proposal)
     # Only answers the note supports are filled in; the rest wait for the worker.
     draft=validate_extraction({k:a['value'] if a['status']=='supported' else None for k,a in checked.items()})
-    return {'draft':draft,'fields':checked,'issues':quality(draft),'model':model,'provider':provider,'prompt_version':'extract-v2','generated_at':dt.datetime.now(dt.timezone.utc).isoformat(),'review_status':'pending','extraction_mode':'explicit_facts_fallback' if fallback_used else 'model_json'}
+    return {'draft':draft,'fields':checked,'issues':quality(draft),'model':model,'provider':provider,'prompt_version':'extract-v2','generated_at':dt.datetime.now(dt.timezone.utc).isoformat(),'review_status':'pending','extraction_mode':mode}
 
 def public_demo_enabled():
     return os.environ.get('PUBLIC_DEMO', '').strip().lower() in {'1', 'true', 'yes', 'on'}

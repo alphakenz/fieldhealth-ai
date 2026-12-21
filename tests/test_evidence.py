@@ -213,8 +213,9 @@ class GeminiTests(unittest.TestCase):
 
     def test_all_models_busy_is_explained(self):
         from urllib.error import HTTPError
-        with patch.dict(os.environ, self.ENV), patch('server.post_json', side_effect=[self.failure(503, 'x') for _ in range(3)]):
-            with self.assertRaises(HTTPError) as caught: server.extract('Visited HH-014.')
+        with patch.dict(os.environ, self.ENV), patch('server.time.sleep'), patch('server.post_json', side_effect=lambda *a, **k: (_ for _ in ()).throw(self.failure(503, 'x'))) as call:
+            with self.assertRaises(HTTPError) as caught: server.ask_gemini('Visited HH-014.')
+        self.assertEqual(call.call_count, 2 * len(server.gemini_models()))
         self.assertIn('busy', server.explain_ai_failure(caught.exception)[0])
 
     def test_retries_without_the_strict_format(self):
@@ -225,10 +226,16 @@ class GeminiTests(unittest.TestCase):
     def test_bad_key_is_explained_and_not_retried(self):
         from urllib.error import HTTPError
         with patch.dict(os.environ, self.ENV), patch('server.post_json', side_effect=self.failure(400, 'API key not valid.')) as call:
-            with self.assertRaises(HTTPError) as caught: server.extract('Visited HH-014.')
+            with self.assertRaises(HTTPError) as caught: server.ask_gemini('Visited HH-014.')
         self.assertEqual(call.call_count, 1)
         self.assertIn('not set up', server.explain_ai_failure(caught.exception)[0])
         self.assertIn('limit', server.explain_ai_failure(self.failure(429, 'quota'))[0])
+
+    def test_word_rules_stand_in_when_the_ai_is_down_and_say_so(self):
+        with patch.dict(os.environ, self.ENV), patch('server.ask_gemini', side_effect=TimeoutError()):
+            result = server.extract('Visited HH-014. The family is doing well.')
+            self.assertEqual((result['extraction_mode'], result['draft']['household_code'], result['draft']['water_source']), ('ai_unavailable_fallback', 'HH-014', None))
+            with self.assertRaises(TimeoutError): server.extract('Nothing the rules can use.')
 
     def test_missing_key_means_the_ai_is_not_offered(self):
         with patch.dict(os.environ, {'AI_PROVIDER': 'gemini', 'GEMINI_API_KEY': ''}):

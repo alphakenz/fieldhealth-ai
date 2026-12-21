@@ -23,7 +23,7 @@ Open http://localhost:8000. In private mode, use **Settings → Team access code
 
 ## Enable genuine AI extraction
 
-The preferred path is genuine model extraction. The model must quote the words behind each answer, and the server checks every answer against the note (see below). If the model's reply cannot be read, simple word rules are used instead, and the screen says so. If inference is unconfigured, the interface reports that and keeps manual capture available.
+The preferred path is genuine model extraction. The model must quote the words behind each answer, and the server checks every answer against the note (see below). If the AI is unavailable or its reply cannot be read, simple word rules are used instead, and the screen says so. If inference is unconfigured, the interface reports that and keeps manual capture available.
 
 ### Gemma 4 through Google AI Studio (free tier)
 
@@ -31,8 +31,8 @@ The preferred path is genuine model extraction. The model must quote the words b
 export AI_PROVIDER=gemini
 export GEMINI_API_KEY='your-key'
 export GEMINI_MODEL=gemma-4-26b-a4b-it   # the default
-# Tried in order when the first is busy. The last one is not an open model.
-export GEMINI_BACKUP_MODELS=gemma-4-31b-it,gemini-3.5-flash-lite
+# Tried in order when the first is busy. The Gemini ones are not open models.
+export GEMINI_BACKUP_MODELS=gemma-4-31b-it,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash
 python server.py
 ```
 
